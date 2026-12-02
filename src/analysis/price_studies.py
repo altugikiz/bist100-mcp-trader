@@ -503,3 +503,103 @@ def backtest_rule_study(ticker: str, in_sample_start: str = "2024-01-01", in_sam
             "validation_checks": flags, "verdict": "validated_weakly" if validated else "not_validated", "summary_lines": lines,
             "warnings": ["Cost level is an assumption (not from the question). Few trades give very uncertain statistics.",
                          "Rule parameters were fixed by the question; no optimisation was done, but only one rule on one stock was tested."]}
+
+
+# ---------------------------------------------------------------------------
+# 4. trend-following rule (walk-forward style: fixed rule, two periods)
+# ---------------------------------------------------------------------------
+
+def _max_dd(eq: pd.Series) -> float:
+    return float((eq / eq.cummax() - 1).min())
+
+
+def _sharpe(r: pd.Series):
+    r = r.dropna()
+    return None if len(r) < 3 or r.std(ddof=1) == 0 else round(float(r.mean() / r.std(ddof=1) * np.sqrt(252)), 2)
+
+
+def _trend_period(df: pd.DataFrame, a, b, rsi_enter: float, cost: float) -> dict | None:
+    a, b = pd.Timestamp(a), min(pd.Timestamp(b), ANALYSIS_DATE)
+    idx = [i for i in range(len(df)) if a <= df.index[i] <= b]
+    if len(idx) < 5:
+        return None
+    lo, hi = idx[0], idx[-1]
+    o, c, rsi, mid = df["Open"], df["Close"], df["RSI14"], df["BB_Middle"]
+    daily = pd.Series(0.0, index=df.index[lo:hi + 1])
+    trades, pos_entry = [], None
+    for i in range(lo, hi + 1):
+        if pos_entry is not None:
+            # holding: earn close-to-close (entry day: open-to-close)
+            prev = o.iloc[i] if i == pos_entry else c.iloc[i - 1]
+            daily.iloc[i - lo] += float(c.iloc[i] / prev - 1)
+            if i == pos_entry:
+                daily.iloc[i - lo] -= cost
+            if c.iloc[i] < mid.iloc[i] and i + 1 <= hi:        # sell signal at the close, sell at the next open
+                x = i + 1
+                daily.iloc[x - lo] += float(o.iloc[x] / c.iloc[i] - 1) - cost
+                g = float(o.iloc[x] / o.iloc[pos_entry] - 1)
+                net = float((1 + g) * (1 - cost) ** 2 - 1)
+                trades.append({"entry_date": _d(df.index[pos_entry]), "exit_date": _d(df.index[x]), "net_pct": _pct(net), "open_at_end": False})
+                pos_entry = None
+                continue
+        elif i >= lo + 1 and pd.notna(rsi.iloc[i]) and pd.notna(rsi.iloc[i - 1]) and rsi.iloc[i] > rsi_enter >= rsi.iloc[i - 1] and i + 1 <= hi:
+            pos_entry = i + 1                                     # buy at the next open
+    if pos_entry is not None:                                      # still open: mark to the last close
+        g = float(c.iloc[hi] / o.iloc[pos_entry] - 1)
+        net = float((1 + g) * (1 - cost) - 1)
+        daily.iloc[hi - lo] -= cost
+        trades.append({"entry_date": _d(df.index[pos_entry]), "exit_date": _d(df.index[hi]), "net_pct": _pct(net), "open_at_end": True})
+    nets = [x["net_pct"] / 100 for x in trades]
+    eq = (1 + daily).cumprod()
+    bh_daily = c.iloc[lo:hi + 1].pct_change()
+    bh_daily.iloc[0] = float(c.iloc[lo] / o.iloc[lo] - 1)
+    bh_eq = (1 + bh_daily).cumprod()
+    total = float(eq.iloc[-1] - 1)
+    best = max(nets) if nets else None
+    without_best = None
+    if nets and len(nets) > 1:
+        rest = list(nets)
+        rest.remove(best)
+        without_best = float(np.prod([1 + x for x in rest]) - 1)
+    elif nets:
+        without_best = 0.0
+    top3 = sorted(trades, key=lambda x: x["net_pct"], reverse=True)[:3]
+    return {"period": f"{_d(df.index[lo])} to {_d(df.index[hi])}", "n_trades": len(trades),
+            "win_rate_pct": None if not nets else round(float((np.array(nets) > 0).mean()) * 100, 1),
+            "total_net_return_pct_after_costs": _pct(total), "sharpe_annualised": _sharpe(daily),
+            "max_drawdown_pct": _pct(_max_dd(eq)), "time_in_market_pct": round(float((daily != 0).mean()) * 100, 1),
+            "buy_and_hold_return_pct": _pct(bh_eq.iloc[-1] - 1), "buy_and_hold_sharpe": _sharpe(bh_daily),
+            "buy_and_hold_max_drawdown_pct": _pct(_max_dd(bh_eq)),
+            "best_trade_pct": None if best is None else _pct(best),
+            "total_return_without_best_trade_pct": None if without_best is None else _pct(without_best),
+            "top_trades": top3, "trades": trades[:20]}
+
+
+def backtest_trend_study(ticker: str, in_sample_start: str = "2024-01-01", in_sample_end: str = "2025-12-31",
+                         out_sample_start: str = "2026-01-01", out_sample_end: str = "2026-09-10",
+                         rsi_enter: float = 50.0, cost_pct_per_side: float = 0.1) -> dict:
+    df = _with_indicators(ticker)
+    cost = cost_pct_per_side / 100
+    ins = _trend_period(df, in_sample_start, in_sample_end, rsi_enter, cost)
+    oos = _trend_period(df, out_sample_start, out_sample_end, rsi_enter, cost)
+    one_move, share = None, None
+    if oos and oos["best_trade_pct"] is not None and (oos["total_net_return_pct_after_costs"] or 0) > 0:
+        share = float(np.log1p(oos["best_trade_pct"] / 100) / np.log1p(oos["total_net_return_pct_after_costs"] / 100))
+        one_move = bool(share > 0.5)
+    lines = [f"Rule (parameters fixed, not re-fitted on the out-of-sample period): buy at the next open after RSI(14) crosses above {rsi_enter}; sell at the next open after the close falls below the 20-day middle Bollinger band (SMA20); long only, one position at a time; cost {cost_pct_per_side}% per side (assumed); Sharpe = mean/std of daily returns x sqrt(252), risk-free rate 0."]
+    for nm, r in (("In-sample", ins), ("Out-of-sample", oos)):
+        if r is None:
+            lines.append(f"{nm}: no data.")
+            continue
+        lines.append(f"{nm} {r['period']}: {r['n_trades']} trades, win rate {r['win_rate_pct']}%, total return after costs {r['total_net_return_pct_after_costs']}%, Sharpe {r['sharpe_annualised']}, max drawdown {r['max_drawdown_pct']}%, time in market {r['time_in_market_pct']}%; "
+                     f"buy-and-hold: return {r['buy_and_hold_return_pct']}%, Sharpe {r['buy_and_hold_sharpe']}, max drawdown {r['buy_and_hold_max_drawdown_pct']}%.")
+    if oos and oos["top_trades"]:
+        lines.append("Largest out-of-sample trades: " + "; ".join(f"{x['entry_date']} to {x['exit_date']} {x['net_pct']}%" + (" (still open at the end)" if x["open_at_end"] else "") for x in oos["top_trades"])
+                     + f". Out-of-sample return without the best trade: {oos['total_return_without_best_trade_pct']}% (with it: {oos['total_net_return_pct_after_costs']}%).")
+        lines.append(("Dependence on a single move: " + (f"YES, the best trade alone accounts for {round(share * 100)}% of the out-of-sample (log) return, so the result rests mainly on one move."
+                      if one_move else f"no, the best trade accounts for {round(share * 100)}% of the out-of-sample (log) return, below half.")) if share is not None
+                     else "Dependence on a single move: cannot be judged (no positive out-of-sample return).")
+    return {"ticker": ticker.upper(), "as_of": _d(ANALYSIS_DATE), "rule": lines[0], "in_sample": ins, "out_of_sample": oos,
+            "depends_on_single_trade": one_move, "summary_lines": lines,
+            "warnings": ["Cost level is an assumption. 'Walk-forward' here means one fixed rule built on the first period and tested unchanged on the second; no re-fitting.",
+                         "Few trades give very uncertain Sharpe ratios and win rates. Past results are not a forecast."]}

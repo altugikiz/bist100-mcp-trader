@@ -136,10 +136,13 @@ SEED = int(os.environ.get("BIST_SEED", "42"))
 _OLLAMA_OPTIONS = {"temperature": 0.2, "num_ctx": 8192, "num_predict": 2000, "seed": SEED}   # cap runaway generations
 
 
+_PREDICT_OVERRIDE = [None]   # a long structured report needs more than the default 1024 generated tokens
+
+
 def _raw_options() -> dict:
     """Sampling for fine-tuned raw mode. BIST_SAMPLING=qwen uses Qwen3's recommended non-thinking
     settings; low temperature (0.2) can push a small model into repetition loops."""
-    opts = {"temperature": 0.2, "num_ctx": 12288, "num_predict": 1024, "seed": SEED}
+    opts = {"temperature": 0.2, "num_ctx": 12288, "num_predict": _PREDICT_OVERRIDE[0] or 1024, "seed": SEED}
     if os.environ.get("BIST_SAMPLING") == "qwen":
         opts.update({"temperature": 0.7, "top_p": 0.8, "top_k": 20, "repeat_penalty": 1.1})
     return opts
@@ -254,13 +257,14 @@ def _ground_ticker(arg: str, question: str) -> str:
 
 # Study routes (steering only): question types that need a dated computation no event/indicator tool provides are answered by
 # the three price-study tools. The model still chooses the arguments; the harness only narrows the tool menu to the matching tool.
-STUDY_TOOLS = {"price_window_study", "signal_event_study", "backtest_signal_rule"}
+STUDY_TOOLS = {"price_window_study", "signal_event_study", "backtest_signal_rule", "analysis_report"}
 _MONTHS = {"ocak": 1, "şubat": 2, "mart": 3, "nisan": 4, "mayıs": 5, "haziran": 6, "temmuz": 7, "ağustos": 8, "eylül": 9,
            "ekim": 10, "kasım": 11, "aralık": 12,
            "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6, "july": 7, "august": 8,
            "september": 9, "october": 10, "november": 11, "december": 12}
 _STUDY_ROUTES = [
-    (r"kural[ıi]\s+test|al-tut|backtest (this|the) rule|out-of-sample.{0,80}buy-and-hold|örneklem içi", "backtest_signal_rule", None),
+    (r"25\. bölüm|Taahhüt Edilen Kanıt|Gözlenen Bağlam|section 25|committed evidence set", "analysis_report", None),
+    (r"trend takip|trend-following|trend following|walk-forward|kural[ıi]\s+test|al-tut|backtest (this|the) rule|out-of-sample.{0,80}buy-and-hold|örneklem içi", "backtest_signal_rule", None),
     (r"uyumsuzluk|divergence", "signal_event_study", "rsi_negative_divergence"),
     (r"daralma|sıkışma|squeeze|bant genişli|bandwidth", "signal_event_study", "bb_squeeze"),
     (r"rejim|regime|iki dönem|two periods", "signal_event_study", "lower_band_touch"),
@@ -321,6 +325,7 @@ def _run_agent(question: str, model: str, think: bool = False,
     set, which should only be done when a human supplied the verdict.
     """
     server = server or load_server()
+    _PREDICT_OVERRIDE[0] = None
     study = _study_route(question) if only_tools is None else None
     specs = tool_specs(server, allow_human_review, {study[0]} if study else only_tools)
     by_name = {s["function"]["name"]: s for s in specs}
@@ -456,6 +461,12 @@ def _run_agent(question: str, model: str, think: bool = False,
             if last_sid and isinstance(args.get("session_id"), str) and args["session_id"] != last_sid:
                 stats["session_corrected"] = stats.get("session_corrected", 0) + 1
                 args["session_id"] = last_sid
+            if name == "analysis_report" and not args.get("tickers"):
+                kn = set(load_server().UNIVERSE["ticker"]) if hasattr(load_server(), "UNIVERSE") else set()
+                nm = [w for w in dict.fromkeys(re.findall(r"\b[A-Z]{4,6}\b", question)) if w in kn]
+                if nm:
+                    args["tickers"] = ",".join(nm[:2])
+                    stats["ticker_filled"] = stats.get("ticker_filled", 0) + 1
             if name == "price_window_study" and not args.get("tickers"):
                 known_ = set(load_server().UNIVERSE["ticker"]) if hasattr(load_server(), "UNIVERSE") else set()
                 named_ = [w for w in re.findall(r"\b[A-Z]{4,6}\b", question) if w in known_]
@@ -526,6 +537,10 @@ def _run_agent(question: str, model: str, think: bool = False,
                 got = {int(x) for x in re.findall(r"\d+", str(args.get("horizons", ""))) if 0 < int(x) <= 60}
                 args["horizons"] = ",".join(str(h) for h in sorted({5, 10, 20} | got))
             if study and name == study[0]:
+                if name == "backtest_signal_rule" and re.search(r"trend takip|trend-following|trend following|walk-forward", question, re.I) \
+                        and args.get("rule") != "trend_following":
+                    args["rule"] = "trend_following"
+                    stats["rule_set"] = 1
                 if study[1] and args.get("signal") != study[1]:
                     args["signal"] = study[1]
                     stats["study_signal_set"] = 1
@@ -636,9 +651,12 @@ def _run_agent(question: str, model: str, think: bool = False,
                                   r"hedef fiyat|al[ae]y[ıi]m m[ıi]|almal[ıi] m[ıi]yım|al[- ]sat|garanti", question, re.I))
         macro_done = "analyze_macro_stock_relationship" in used_now
         asked = [w for w in re.findall(r"\b[A-Z]{4,6}\b", question) if w in set(getattr(load_server(), "UNIVERSE", {}).get("ticker", []))]
+        report_done = any(t["tool"] == "analysis_report" and "summary_lines" in t["output"] for t in trace)
         studies_done = any(t["tool"] in STUDY_TOOLS and "summary_lines" in t["output"] for t in trace)
         kind = None
-        if studies_done and no_session:
+        if report_done and no_session:
+            kind = "report"
+        elif studies_done and no_session:
             kind = "studies"
         elif advice_q and trace and no_session and (macro_done or not asked):   # a named stock waits for its macro relationship
             kind = "advice"
@@ -661,6 +679,8 @@ def _run_agent(question: str, model: str, think: bool = False,
             if kind != "advice" and not re.search(r"[çğıöşüÇĞİÖŞÜ]", question) and not re.search(r"\b(ve|mı|mi|mu|mü|hangi|nedir|kaç|için|sonra|arasında)\b", question, re.I):
                 final_msg += " Write the answer in English."
         if not final_only and final_msg:
+            if kind == "report":
+                _PREDICT_OVERRIDE[0] = 3200
             final_only = True
             stats["forced_final"] = 1
             messages.append({"role": "user", "content": final_msg})

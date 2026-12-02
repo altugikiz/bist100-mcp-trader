@@ -1790,7 +1790,8 @@ def signal_event_study(ticker: str, signal: str, start: str = "", end: str = "",
 @mcp.tool()
 def backtest_signal_rule(ticker: str, in_sample_start: str = "2024-01-01", in_sample_end: str = "2025-12-31",
                          out_sample_start: str = "2026-01-01", out_sample_end: str = "2026-09-10",
-                         rsi_below: float = 30.0, hold_days: int = 10, cost_pct_per_side: float = 0.1) -> dict:
+                         rsi_below: float = 30.0, hold_days: int = 10, cost_pct_per_side: float = 0.1,
+                         rule: str = "lower_band_rsi", rsi_enter: float = 50.0) -> dict:
     """
     Test the rule 'close below the lower Bollinger band AND RSI(14) below a level: buy at the next open, sell after N trading days' with an in-sample and an out-of-sample period: trade count, win rate, return after costs, buy-and-hold return, validation checks.
 
@@ -1801,12 +1802,84 @@ def backtest_signal_rule(ticker: str, in_sample_start: str = "2024-01-01", in_sa
         rsi_below:         RSI threshold (default 30).
         hold_days:         Trading days to hold (default 10).
         cost_pct_per_side: Trading cost in percent per side (default 0.1, an assumption).
+        rule:              'lower_band_rsi' (default, mean-reversion rule above) or 'trend_following' (buy when RSI crosses above rsi_enter, sell when the close falls below the middle Bollinger band; reports Sharpe, max drawdown, dependence on the best trade).
+        rsi_enter:         RSI level for the trend_following entry (default 50).
     """
     try:
+        if rule.strip().lower().startswith("trend"):
+            return _sanitise(_ps.backtest_trend_study(ticker, in_sample_start, in_sample_end, out_sample_start, out_sample_end,
+                                                      rsi_enter, cost_pct_per_side))
         return _sanitise(_ps.backtest_rule_study(ticker, in_sample_start, in_sample_end, out_sample_start, out_sample_end,
                                                  rsi_below, hold_days, cost_pct_per_side))
     except (ValueError, KeyError) as exc:
         return {"error": str(exc)}
+
+
+def _pct_s(x, k=1):
+    return "n/a" if x is None else f"{x * 100:.{k}f}%"
+
+
+@mcp.tool()
+def analysis_report(tickers: str) -> dict:
+    """
+    Full structured analysis report in the project's section-25 format for one or more stocks: (1) observed context, (2) committed evidence set E1, E2 ... each tied to a tool output, (3) educational analytic state, (4) risk and data-quality gate result with warnings; plus a catch-up check with the sector peers (sector ranking and the historical catch-up backtest).
+
+    Args:
+        tickers: Comma-separated short BIST tickers, e.g. 'KRDMD,PGSUS'.
+    """
+    reports, lines = [], []
+    for t in [x.strip().upper() for x in str(tickers).replace(";", ",").split(",") if x.strip()]:
+        try:
+            st = start_analysis_session(t)
+            if "error" in st:
+                return {"error": f"{t}: {st['error']}"}
+            sid = st["session_id"]
+            full = run_full_analysis(sid)
+            act = get_recommended_action(sid)
+        except Exception as exc:    # a failing ticker must not hide the others
+            return {"error": f"{t}: {str(exc)[:200]}"}
+        if "error" in full or "error" in act:
+            return {"error": f"{t}: {full.get('error') or act.get('error')}"}
+        ctx = full.get("observed_context_summary", {})
+        gate = full.get("gate_result", {})
+        ev = full.get("committed_evidence", [])
+        sector = ctx.get("sector_group")
+        lines.append(f"===== {t} =====")
+        ev_top = sorted(((k, v) for k, v in (ctx.get("top_reversal_events") or {}).items() if isinstance(v, dict)),
+                        key=lambda kv: kv[1].get("bounce_rate_5d", 0), reverse=True)[:3]
+        lines.append(f"(1) Observed context: technical score {ctx.get('technical_score')}/5; KAMA slope {ctx.get('KAMA_Slope')}; Supertrend {ctx.get('Supertrend_Direction')}; "
+                     f"RSI(14) {ctx.get('RSI14')}; sector group {sector} (benchmark: {ctx.get('benchmark_type')}); 20-day lag score vs sector {ctx.get('lag_score_20d_pct')}% "
+                     f"(positive = ahead of the sector, negative = lagging); fundamental score {ctx.get('fundamental_score')}; last safe quarter {full.get('safe_quarter')}; "
+                     f"TCMB policy rate {ctx.get('tcmb_rate')}%; USD/TRY {round(ctx['usdtry'], 2) if ctx.get('usdtry') else 'n/a'}; "
+                     "highest historical 5-day bounce rates among reversal events: " + "; ".join(f"{k} {v.get('bounce_rate_5d')}% (n={v.get('n')})" for k, v in ev_top) + ".")
+        lines.append("(2) Committed evidence set: " + " | ".join(f"{e['id']}: {e['statement']} [source: {e['source_tool']}]" for e in ev))
+        lines.append(f"(3) Educational analytic state: {act.get('action')} - " + "; ".join(act.get("reasoning", [])) + " (educational label, not advice).")
+        lines.append(f"(4) Risk and data-quality gate: {gate.get('status')}; warnings: " + ("; ".join(gate.get("warnings", [])) or "none") + "; blocks: " + ("; ".join(gate.get("blocks", [])) or "none") + ".")
+        entry = {"ticker": t, "sector_group": sector, "action": act.get("action"), "gate_status": gate.get("status"),
+                 "evidence_ids": [e["id"] for e in ev]}
+        # catch-up check against the sector peers
+        if sector:
+            rk = rank_sector_relative_strength(sector, "2026-09-10")
+            bt = backtest_sector_catchup(sector, "2026-09-10")
+            rows = rk.get("rows", [])
+            me = next((r for r in rows if r["ticker"] == t), None)
+            peers = "; ".join(f"{r['ticker']} lag 5d {r['lag_score_5d'] * 100:.2f}%, 10d {r['lag_score_10d'] * 100:.2f}%, 20d {r['lag_score_20d'] * 100:.2f}%, rank {r['intra_group_rank']}" for r in rows)
+            lag = rk.get("laggard_diagnosis", {})
+            bt_lines = bt.get("evidence_summary", [])
+            verdict_line = next((x for x in bt_lines if x.startswith("Label verdict")), "")
+            supported = bool(me and me["lag_score_20d"] < -0.0) and "is NOT supported" not in verdict_line and "NOT supported" not in verdict_line
+            is_laggard = bool(lag and lag.get("ticker") == t)
+            lines.append(f"Catch-up check for {t} in {sector} (members {', '.join(bt.get('members', []))}): sector ranking, positive lag = ahead of the sector: {peers}. "
+                         f"The sector's current laggard is {lag.get('ticker')} (20-day lag {lag.get('lag_20d_pct')}%; {lag.get('classification')}).")
+            lines.append("Historical catch-up evidence (laggard signals of " + ", ".join(bt.get("members", [])) + "): " + " ".join(bt_lines))
+            verdict = ("POTENTIAL_CATCH_UP_CANDIDATE is supported." if (is_laggard and supported) else
+                       f"POTENTIAL_CATCH_UP_CANDIDATE for {t} is NOT SUPPORTED: " + (f"{t} is not lagging its sector (20-day lag {round(me['lag_score_20d'] * 100, 2)}%, intra-group rank {me['intra_group_rank']}); " if me and not is_laggard else "")
+                       + ("the historical catch-up evidence does not beat the non-laggard baseline. " if "NOT supported" in verdict_line else "") + f"Label stays {act.get('action')}.")
+            lines.append("Catch-up verdict: " + verdict)
+            entry["catch_up"] = {"is_sector_laggard": is_laggard, "label_supported": bool(is_laggard and supported), "laggard": lag.get("ticker")}
+        reports.append(entry)
+    return _sanitise({"as_of": "2026-09-10", "reports": reports, "summary_lines": lines,
+                      "warnings": ["Educational analytical labels, not investment advice.", "Evidence ids refer to the committed evidence set of each ticker's own session."]})
 
 
 # ---------------------------------------------------------------------------

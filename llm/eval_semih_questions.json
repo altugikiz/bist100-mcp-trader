@@ -1,0 +1,14 @@
+[
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. TUPRS için şu trend takip kuralını walk-forward yöntemiyle test et: RSI(14) 50'nin üzerine çıktığında ertesi gün açılışta al; kapanış orta Bollinger bandının (20 günlük SMA) altına indiğinde ertesi gün açılışta sat. Kuralı 01.01.2024 – 31.12.2025 döneminde kur, 01.01.2026 – 10.09.2026 döneminde parametreleri değiştirmeden test et. Her iki dönem için işlem sayısı, kazanma oranı, maliyet sonrası toplam getiri, Sharpe oranı ve maksimum düşüşü ver ve al-tut ile karşılaştır. Örneklem dışında getirinin büyük kısmı hangi işlemlerden geldi? Sonuç tek bir harekete mi bağlı?",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. 10.09.2026 itibarıyla KRDMD ve PGSUS için proje dokümanının 25. bölümündeki formatta tam bir analiz çıktısı üret: (1) Gözlenen Bağlam (tüm teknik özellikler), (2) Taahhüt Edilen Kanıt Seti (E1, E2, … şeklinde, her biri bir araç çıktısına dayanan), (3) Eğitsel Analitik Durum (izin verilen eylem setinden), (4) Risk ve Veri Kalitesi Kapısı sonucu (PASS / PASS_WITH_WARNINGS / INVESTIGATE / ANALYSIS_UNSAFE / HARD_BLOCK) ve uyarılar. PGSUS için POTENTIAL_CATCH_UP_CANDIDATE etiketi verilebilir mi? Kararını aynı sektördeki THYAO verisiyle gerekçelendir.",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ }
+]

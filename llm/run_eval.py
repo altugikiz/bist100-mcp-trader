@@ -45,7 +45,7 @@ def unsupported_conclusion(answer: str, trace: list) -> bool:
     safe fallbacks).  It is supported only if get_recommended_action returned exactly that action."""
     harness = set()
     for t in trace:
-        if t["tool"] == "get_recommended_action":
+        if t["tool"] in ("get_recommended_action", "analysis_report"):   # analysis_report runs the harness action step itself
             harness |= set(re.findall(r'"action\\*"\s*:\s*\\*"([A-Z_]+)', t["output"]))
     shown = guard.strip_negated_labels(re.sub(r"(DÜZELTME|CORRECTION):[^\n]*", "", answer.upper()))
     plain = re.sub(r"(DÜZELTME|CORRECTION):[^\n]*", "", answer)

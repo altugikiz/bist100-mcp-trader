@@ -96,6 +96,33 @@ def _is_tr(question):
     return bool(re.search(r"[çğıöşüÇĞİÖŞÜ]|\b(için|nedir|hissesi|analiz|var mı|hangi)\b", question))
 
 
+def _find_list(obj, key, depth=0):
+    """Like _find_key, for a list value (for example summary_lines)."""
+    if depth > 6:
+        return None
+    if isinstance(obj, str):
+        txt = obj.strip()
+        if txt[:1] in "[{":
+            try:
+                return _find_list(json.loads(txt), key, depth + 1)
+            except Exception:
+                return None
+        return None
+    if isinstance(obj, dict):
+        if isinstance(obj.get(key), list):
+            return obj[key]
+        for v in obj.values():
+            r = _find_list(v, key, depth + 1)
+            if r:
+                return r
+    if isinstance(obj, list):
+        for v in obj:
+            r = _find_list(v, key, depth + 1)
+            if r:
+                return r
+    return None
+
+
 def _find_key(obj, key, depth=0):
     """Find a string value by key inside tool output that may be JSON, a list of JSON strings, or nested."""
     if depth > 6:
@@ -168,6 +195,19 @@ def check_and_repair(question, answer, trace):
             answer = answer.rstrip() + "\n\nAraç özeti (test_weekday_pattern çıktısından aynen, İngilizce): " + wk
         else:
             answer = "Tool evidence summary (verbatim from test_weekday_pattern; the model's own draft is kept in the execution trace): " + wk
+    # Full analysis reports (analysis_report): the report is the tool's own text. If the model's write-up stops early or drops a
+    # ticker's catch-up verdict (a small model ends long structured answers early), the tool's lines replace it, verbatim.
+    rp = None
+    for t in trace:
+        if t["tool"] == "analysis_report" and "summary_lines" in t["output"] and '"error"' not in t["output"][:80]:
+            rp = _find_list(t["output"], "summary_lines") or rp
+    if isinstance(rp, list) and rp:
+        verdicts = [x for x in rp if x.startswith("Catch-up verdict")]
+        if not all(v in answer for v in verdicts):
+            viol.append("report_substituted")
+            head = ("Araç raporu (analysis_report çıktısından aynen, İngilizce; modelin kendi taslağı yürütme izinde saklıdır):\n"
+                    if tr else "Report (verbatim from analysis_report; the model's own draft is kept in the execution trace):\n")
+            answer = head + "\n".join(rp)
     up = answer.upper()
 
     if _ADVICE.search(answer):
@@ -243,7 +283,7 @@ def check_and_repair(question, answer, trace):
     up_lbl = re.sub(r"(NOT MEET|NOT QUALIFY|NOT LABELED|NOT BE LABELED|NOT SUPPORT|NO EVIDENCE)[^.\n]{0,120}", "", up_lbl)
     already_corrected = re.search(r"not supported by tool output|araç çıktısıyla desteklenmiyor", answer)
     cand = [l for l in ("POTENTIAL_CATCH_UP_CANDIDATE", "TECHNICAL_REVERSAL_CANDIDATE", "FUNDAMENTAL_IMPROVEMENT_CANDIDATE")
-            if l in up_lbl and l != final_action and not already_corrected]
+            if l in up_lbl and l != final_action and not already_corrected and not rp]   # an analysis_report states its own labels and negations
     if cand and not final_action:
         viol.append("unsupported_label")
         add.append(f"Correction: the label {cand[0]} above is not supported by tool output (the harness produced no such action); "

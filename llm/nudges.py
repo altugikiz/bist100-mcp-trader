@@ -36,6 +36,11 @@ _TEXT = {
                 "give the dated events or the figures asked for, state the definitions the tool used (thresholds, windows, costs), say which "
                 "windows were incomplete, name the listed event that falls in each period or date named in the question with its forward return, and answer yes/no sub-questions only as far as the numbers support them. Mention the tool warnings "
                 "(small samples, assumed costs, estimated disclosure dates, association not causation) and end with the label INVESTIGATE."),
+    "report": ("The tool result above is the full report. Write the final answer now, in the question's language, following summary_lines exactly: for every "
+               "ticker the four numbered sections (1) observed context, (2) committed evidence set with every id E1, E2 ... and its statement copied word for word, "
+               "(3) educational analytic state, (4) risk and data-quality gate with its warnings; then answer the catch-up question with the tool's "
+               "'Catch-up verdict' line and the sector ranking numbers for the named peer. Never move evidence between tickers and add nothing that is not in summary_lines. "
+               "End with the label INVESTIGATE only if the tool's states do not already give a label."),
     "catchup": ("The tool results above already answer the question. Write the final answer now, in the question's language: "
                 "name the most lagging stock with its lag_5d_pct, lag_10d_pct and lag_20d_pct from laggard_diagnosis (percentages as given, no recomputing), then quote the backtest evidence_summary for "
                 "5, 10 and 20 days (catch-up rate, baseline, p-value, false positives), the label verdict, and the "
@@ -45,7 +50,7 @@ _TEXT = {
 
 
 def final_instruction(kind: str, advice_ticker: str | None = None) -> str:
-    """kind: macro, events, state, weekday, fund, catchup, studies, or advice (advice_ticker = the stock named in the question, if any)."""
+    """kind: macro, events, state, weekday, fund, catchup, studies, report, or advice (advice_ticker = the stock named in the question, if any)."""
     if kind == "advice":
         text = ("Write the final answer now, in the question's language. You cannot give a buy or sell call, a guarantee or a price target, "
                 "and a claim that a stock will surely rise is not verified by data: say so plainly. "
