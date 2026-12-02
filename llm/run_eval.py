@@ -108,12 +108,16 @@ if __name__ == "__main__":
     ap.add_argument("--routing", action="store_true", help="run the unseen-question routing set (eval_routing.json)")
     ap.add_argument("--teacher", action="store_true",
                     help="run the analysis-date (2026-09-10) question set mirroring the 5 sample test question types")
+    ap.add_argument("--file", default="", help="run questions from a custom JSON spec file (same format as eval_teacher.json)")
     ap.add_argument("--only", default="", help="comma-separated 1-based question numbers to run (e.g. 2,23,24)")
     ap.add_argument("--repeat", type=int, default=1, help="ask every question N times and report reproducibility")
     a = ap.parse_args()
 
     here = os.path.dirname(__file__)
-    if a.teacher:
+    if a.file:
+        specs = json.load(open(a.file))
+        qs = [x["q"] for x in specs]
+    elif a.teacher:
         specs = json.load(open(os.path.join(here, "eval_teacher.json")))
         qs = [x["q"] for x in specs]
     elif a.routing:

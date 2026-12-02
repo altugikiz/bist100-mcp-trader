@@ -1,0 +1,505 @@
+"""Deterministic price studies on the local OHLCV cache (no model involved).
+
+Three studies back three MCP tools:
+  * price_window_study   - total return, max drawdown, peak/low dates, RSI>80 days, Bollinger position,
+                           volume ratio, benchmark-relative (abnormal) return, post-disclosure reaction.
+  * signal_event_study   - event lists with forward returns for: RSI above a level, RSI<=30 together with a lower-band
+                           touch, lower-band touches, negative RSI divergence, Bollinger squeeze and breakout; optional regimes.
+  * backtest_rule_study  - lower-band-and-RSI rule with in-sample / out-of-sample split, trading costs, buy-and-hold.
+
+Conventions (stated in every result):
+  * Data never extends past the analysis date (2026-09-10).
+  * Forward returns are close-to-close from the event close; windows that are not complete by the analysis date are excluded.
+  * A lower-band touch means Low <= lower Bollinger band (20 days, 2 standard deviations); consecutive days are one event.
+  * RSI is the project's Wilder RSI(14) from analysis.indicators.
+"""
+import os
+import sys
+
+import numpy as np
+import pandas as pd
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _HERE)
+sys.path.insert(0, os.path.join(_HERE, ".."))
+
+from indicators import calculate_rsi, calculate_bollinger_bands   # noqa: E402
+
+CACHE = os.path.join(_HERE, "..", "..", "data", "universe_cache")
+ANALYSIS_DATE = pd.Timestamp("2026-09-10")
+DEFAULT_START = "2024-01-01"
+
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+
+def _load(ticker: str) -> pd.DataFrame:
+    t = ticker.upper().replace(".IS", "").strip()
+    path = os.path.join(CACHE, f"{t}.csv")
+    if not os.path.isfile(path):
+        raise ValueError(f"no cached price data for '{t}'")
+    df = pd.read_csv(path, index_col="Date", parse_dates=True)
+    return df.loc[df.index <= ANALYSIS_DATE]
+
+
+def _with_indicators(ticker: str) -> pd.DataFrame:
+    df = _load(ticker)
+    df["RSI14"] = calculate_rsi(df, 14)
+    df = calculate_bollinger_bands(df)
+    df["BW"] = (df["BB_Upper"] - df["BB_Lower"]) / df["BB_Middle"]
+    df["VolRatio20"] = df["Volume"] / df["Volume"].rolling(20).mean()
+    return df
+
+
+def _ts(s, default=None):
+    if not s:
+        return default
+    return min(pd.Timestamp(s), ANALYSIS_DATE)
+
+
+def _pct(x, k=2):
+    return None if x is None or pd.isna(x) else round(float(x) * 100, k)
+
+
+def _d(ts):
+    return None if ts is None else pd.Timestamp(ts).strftime("%Y-%m-%d")
+
+
+def _csv(s):
+    return [x.strip() for x in str(s or "").replace(";", ",").split(",") if x.strip()]
+
+
+def _fwd(close: pd.Series, pos: int, h: int):
+    return None if pos + h >= len(close) else float(close.iloc[pos + h] / close.iloc[pos] - 1)
+
+
+def _summ(vals):
+    v = [x for x in vals if x is not None]
+    if not v:
+        return {"n_complete": 0, "mean_pct": None, "median_pct": None, "positive_rate_pct": None}
+    a = np.array(v)
+    return {"n_complete": len(v), "mean_pct": _pct(a.mean()), "median_pct": _pct(np.median(a)),
+            "positive_rate_pct": round(float((a > 0).mean()) * 100, 1)}
+
+
+def _streak_starts(mask: pd.Series) -> list:
+    """First day of every run of consecutive True values."""
+    prev = mask.shift(1, fill_value=False)
+    return list(mask.index[mask & ~prev])
+
+
+# ---------------------------------------------------------------------------
+# 1. price window study
+# ---------------------------------------------------------------------------
+
+def _window_stats(ticker: str, start, end) -> dict:
+    df = _with_indicators(ticker)
+    w = df.loc[(df.index >= start) & (df.index <= end)]
+    if len(w) < 2:
+        raise ValueError(f"{ticker}: fewer than two trading days between {_d(start)} and {_d(end)}")
+    c = w["Close"]
+    run_max = c.cummax()
+    dd = c / run_max - 1
+    trough = dd.idxmin()
+    peak_before = c.loc[:trough].idxmax()
+    low_d = c.idxmin()
+    after_low = c.loc[low_d:]
+    high_after_low = after_low.idxmax()
+    rsi = w["RSI14"]
+    over80 = _streak_starts(rsi > 80)
+    last = w.iloc[-1]
+    pctb = (last["Close"] - last["BB_Lower"]) / (last["BB_Upper"] - last["BB_Lower"]) if pd.notna(last["BB_Upper"]) else None
+    pk = w.loc[high_after_low]
+    pk_pctb = (pk["Close"] - pk["BB_Lower"]) / (pk["BB_Upper"] - pk["BB_Lower"]) if pd.notna(pk["BB_Upper"]) else None
+    return {
+        "ticker": ticker.upper(),
+        "first_date": _d(c.index[0]), "last_date": _d(c.index[-1]),
+        "first_close": round(float(c.iloc[0]), 4), "last_close": round(float(c.iloc[-1]), 4),
+        "total_return_pct": _pct(c.iloc[-1] / c.iloc[0] - 1),
+        "max_drawdown_pct": _pct(dd.min()),
+        "max_drawdown_peak_date": _d(peak_before), "max_drawdown_trough_date": _d(trough),
+        "highest_close_date": _d(c.idxmax()), "highest_close": round(float(c.max()), 4),
+        "lowest_close_date": _d(low_d), "lowest_close": round(float(c.min()), 4),
+        "rise_from_lowest_close_to_end_pct": _pct(c.iloc[-1] / c.min() - 1),
+        "rise_from_lowest_close_to_next_high_pct": _pct(c.loc[high_after_low] / c.min() - 1),
+        "next_high_after_low_date": _d(high_after_low),
+        "days_from_low_to_next_high": int(len(c.loc[low_d:high_after_low]) - 1),
+        "rsi_max": round(float(rsi.max()), 1) if rsi.notna().any() else None,
+        "rsi_max_date": _d(rsi.idxmax()) if rsi.notna().any() else None,
+        "rsi_last": round(float(last["RSI14"]), 1) if pd.notna(last["RSI14"]) else None,
+        "rsi_above_80_in_window": bool((rsi > 80).any()),
+        "rsi_above_80_first_dates": [_d(x) for x in over80[:10]],
+        "n_rsi_above_80_days": int((rsi > 80).sum()),
+        "bollinger_percent_b_at_end": None if pctb is None else round(float(pctb), 2),
+        "bollinger_percent_b_at_next_high": None if pk_pctb is None else round(float(pk_pctb), 2),
+        "volume_vs_20d_avg_at_end": None if pd.isna(last["VolRatio20"]) else round(float(last["VolRatio20"]), 2),
+        "volume_vs_20d_avg_at_next_high": None if pd.isna(pk["VolRatio20"]) else round(float(pk["VolRatio20"]), 2),
+        "mean_volume_vs_20d_avg_in_window": round(float(w["VolRatio20"].mean()), 2),
+        "_close": c,
+    }
+
+
+def price_window_study(tickers: str, start: str = "", end: str = "", benchmarks: str = "", event_quarter: str = "") -> dict:
+    dflt = pd.Timestamp(DEFAULT_START)
+    if event_quarter and not start and len(event_quarter) == 6 and event_quarter[:4].isdigit() and event_quarter[5].isdigit():
+        dflt = pd.Timestamp(f"{event_quarter[:4]}-{(int(event_quarter[5]) - 1) * 3 + 1:02d}-01")   # window starts with the quarter
+    s, e = _ts(start, dflt), _ts(end, ANALYSIS_DATE)
+    names = _csv(tickers)
+    if not names:
+        raise ValueError("tickers is required, e.g. 'KRDMD,PGSUS'")
+    stocks, bench = [], []
+    for t in names:
+        stocks.append(_window_stats(t, s, e))
+    for b in _csv(benchmarks):
+        bench.append(_window_stats(b, s, e))
+    ranking = sorted(stocks, key=lambda x: x["total_return_pct"], reverse=True)
+    lines = [f"Window {_d(s)} to {_d(e)} (first and last trading day inside it); returns are close-to-close and exclude dividends."]
+    for r in ranking:
+        lines.append(f"{r['ticker']}: total return {r['total_return_pct']}% ({r['first_date']} close {r['first_close']} to {r['last_date']} close {r['last_close']}); "
+                     f"maximum drawdown {r['max_drawdown_pct']}% (peak {r['max_drawdown_peak_date']}, trough {r['max_drawdown_trough_date']}); "
+                     f"highest close {r['highest_close']} on {r['highest_close_date']}.")
+    if len(ranking) > 1:
+        lines.append("Ranking by total return, best to worst: " + " > ".join(f"{r['ticker']} ({r['total_return_pct']}%)" for r in ranking) + ".")
+    abn = []
+    for r in stocks:
+        for b in bench:
+            diff = round(r["total_return_pct"] - b["total_return_pct"], 2)
+            abn.append({"ticker": r["ticker"], "benchmark": b["ticker"], "stock_return_pct": r["total_return_pct"],
+                        "benchmark_return_pct": b["total_return_pct"], "abnormal_return_pct_points": diff})
+            lines.append(f"Abnormal return of {r['ticker']} vs {b['ticker']} over the window: {r['total_return_pct']}% - {b['total_return_pct']}% = {diff} percentage points (simple difference, no beta adjustment).")
+    for r in stocks:
+        for b in bench:
+            if b["ticker"] == "XU100" or r["total_return_pct"] <= 0:
+                continue
+            share = b["total_return_pct"] / r["total_return_pct"] * 100
+            kind = ("largely shared with the peer (sector-wide move)" if b["total_return_pct"] > 0 and share >= 50
+                    else "mostly specific to the company (the peer rose much less)")
+            lines.append(f"Reading vs peer {b['ticker']}: it returned {b['total_return_pct']}% against {r['total_return_pct']}% for {r['ticker']} "
+                         f"(the peer's return is {round(share)}% of the stock's), so the move looks {kind}; this is a descriptive rule, not a causal finding.")
+    for r in stocks:
+        lines.append(f"{r['ticker']}: lowest close {r['lowest_close']} on {r['lowest_close_date']}; rise from that low to the window end {r['rise_from_lowest_close_to_end_pct']}%, "
+                     f"to the next high ({r['next_high_after_low_date']}, {r['days_from_low_to_next_high']} trading days later) {r['rise_from_lowest_close_to_next_high_pct']}%. "
+                     f"RSI(14) maximum {r['rsi_max']} on {r['rsi_max_date']}, last {r['rsi_last']}; RSI above 80 in the window: "
+                     f"{'yes, ' + str(r['n_rsi_above_80_days']) + ' days, first on ' + ', '.join(r['rsi_above_80_first_dates'][:5]) if r['rsi_above_80_in_window'] else 'no'}. "
+                     f"Bollinger %B at the window end {r['bollinger_percent_b_at_end']} (above 1 means outside the upper band, below 0 outside the lower band), "
+                     f"at the next high {r['bollinger_percent_b_at_next_high']}; volume vs 20-day average at the end {r['volume_vs_20d_avg_at_end']}x, at the next high {r['volume_vs_20d_avg_at_next_high']}x.")
+    if event_quarter:   # keep the answer short: the total return line and a one-line RSI note per stock
+        lines = [lines[0]] + [f"{r['ticker']}: total return {r['total_return_pct']}% over the window; RSI(14) above 80 in the window: "
+                              f"{'yes, ' + str(r['n_rsi_above_80_days']) + ' days, maximum ' + str(r['rsi_max']) + ' on ' + str(r['rsi_max_date']) if r['rsi_above_80_in_window'] else 'no'}."
+                              for r in stocks]
+    event = None
+    if event_quarter:
+        event = _reaction(names[0], event_quarter, (bench[0]["ticker"] if bench else "XU100"))
+        lines = event.pop("lines") + lines   # the disclosure reaction is the point of such a question: put it first
+    out = {"as_of": _d(ANALYSIS_DATE), "window": [_d(s), _d(e)], "ranking_by_total_return": [r["ticker"] for r in ranking],
+           "stocks": [{k: v for k, v in r.items() if k != "_close"} for r in stocks],
+           "benchmarks": [{k: v for k, v in r.items() if k not in ("_close",)} for r in bench] if bench else [],
+           "abnormal_returns": abn, "disclosure_reaction": event, "summary_lines": lines,
+           "warnings": ["Price returns exclude dividends. Abnormal return is a simple difference to the benchmark return, not a market-model estimate.",
+                        "Statistics describe the past; they are not a forecast."]}
+    return out
+
+
+def _reaction(ticker: str, quarter: str, bench: str) -> dict:
+    """Return after the (estimated) KAP disclosure date of a quarter and a naive pre-event momentum baseline."""
+    from fundamental_reaction import _build_pit_fundamentals
+    pit = _build_pit_fundamentals(ticker.upper())
+    row = pit[pit["period"] == quarter.upper()]
+    if row.empty:
+        raise ValueError(f"no disclosure date for {ticker} {quarter}; periods: {list(pit['period'])[-4:]}")
+    disc = pd.Timestamp(row.iloc[0]["disclosure_date"])
+    df = _with_indicators(ticker)
+    b = _load(bench)["Close"]
+    c = df["Close"]
+    pos = int(c.index.get_indexer([disc], method="ffill")[0])
+    if pos < 0:
+        raise ValueError("disclosure date precedes the data")
+    base_date = c.index[pos]
+    bpos = int(b.index.get_indexer([base_date], method="ffill")[0])
+    res, lines = {}, []
+    for h in (1, 5, 20):
+        r = _fwd(c, pos, h)
+        rb = _fwd(b, bpos, h)
+        res[f"{h}d"] = {"stock_return_pct": _pct(r), "benchmark_return_pct": _pct(rb),
+                        "abnormal_pct_points": None if r is None or rb is None else round((r - rb) * 100, 2),
+                        "complete": r is not None}
+    pre20 = float(c.iloc[pos] / c.iloc[pos - 20] - 1) if pos >= 20 else None
+    daily = (1 + pre20) ** (1 / 20) - 1 if pre20 is not None else None
+    for h in (1, 5, 20):
+        res[f"{h}d"]["momentum_only_baseline_pct"] = None if daily is None else _pct((1 + daily) ** h - 1)
+    rsi_at = df["RSI14"].iloc[pos]
+    lines.append(f"{ticker.upper()} {quarter.upper()} disclosure date (ESTIMATED as quarter end + 30/45 days, not a real KAP timestamp): {_d(disc)}; reference close is the {_d(base_date)} close.")
+    for h in (1, 5, 20):
+        x = res[f"{h}d"]
+        if x["complete"]:
+            lines.append(f"After {h} trading day(s): {ticker.upper()} {x['stock_return_pct']}%, {bench.upper()} {x['benchmark_return_pct']}%, abnormal {x['abnormal_pct_points']} percentage points; "
+                         f"naive baseline if the previous 20-day trend had simply continued: {x['momentum_only_baseline_pct']}%.")
+        else:
+            lines.append(f"After {h} trading day(s): window not complete by the analysis date (excluded).")
+    lines.append(f"RSI(14) on the reference date: {round(float(rsi_at), 1)}; the 20-day return BEFORE the disclosure date was {_pct(pre20)}% (this is not a post-disclosure return). "
+                 "The split between earnings effect and momentum is only indicated by the difference between the actual and the momentum-only baseline; it is not a causal estimate.")
+    return {"quarter": quarter.upper(), "estimated_disclosure_date": _d(disc), "reference_date": _d(base_date),
+            "benchmark": bench.upper(), "horizons": res, "pre_event_20d_return_pct": _pct(pre20),
+            "rsi_at_reference": round(float(rsi_at), 1), "lines": lines}
+
+
+# ---------------------------------------------------------------------------
+# 2. signal event study
+# ---------------------------------------------------------------------------
+
+SIGNALS = ("rsi_above", "oversold_lower_band", "lower_band_touch", "rsi_negative_divergence", "bb_squeeze")
+
+
+def _events_frame(df: pd.DataFrame, signal: str, thr: float, start, end, pivot_window=5) -> tuple[list, dict]:
+    """Return (list of event dicts with 'date' = signal confirmation date, extra info)."""
+    d = df.loc[df.index <= ANALYSIS_DATE]
+    inwin = (d.index >= start) & (d.index <= end)
+    extra, evs = {}, []
+    if signal == "rsi_above":
+        thr = thr or 80.0
+        m = (d["RSI14"] > thr) & inwin
+        for t in _streak_starts(m):
+            r = d.loc[t]
+            evs.append({"date": t, "rsi": round(float(r["RSI14"]), 1), "outside_upper_band": bool(r["Close"] > r["BB_Upper"]),
+                        "close": round(float(r["Close"]), 4)})
+        extra["definition"] = f"First day of each run of days with RSI(14) > {thr}; outside_upper_band = close above the upper Bollinger band on that day."
+    elif signal in ("oversold_lower_band", "lower_band_touch"):
+        thr = thr or 30.0
+        touch = d["Low"] <= d["BB_Lower"]
+        m = ((d["RSI14"] <= thr) & touch if signal == "oversold_lower_band" else touch) & inwin
+        for t in _streak_starts(m):
+            r = d.loc[t]
+            evs.append({"date": t, "rsi": round(float(r["RSI14"]), 1), "close": round(float(r["Close"]), 4),
+                        "close_below_lower_band": bool(r["Close"] < r["BB_Lower"])})
+        extra["definition"] = (f"First day of each run of days with RSI(14) <= {thr} AND low <= lower Bollinger band." if signal == "oversold_lower_band"
+                               else "First day of each run of days with low <= lower Bollinger band (a touch, or a close below it).")
+    elif signal == "rsi_negative_divergence":
+        w = pivot_window
+        c, rsi = d["Close"], d["RSI14"]
+        piv = []
+        for i in range(w, len(d) - w):
+            seg = c.iloc[i - w:i + w + 1]
+            if c.iloc[i] == seg.max() and pd.notna(rsi.iloc[i]) and seg.idxmax() == c.index[i]:
+                piv.append(i)
+        extra["definition"] = (f"Definition: pivot high = highest close of {2 * w + 1} trading days (+-{w}); event date = pivot + {w} trading days (when it becomes known). "
+                               "Divergence = close >= 99.5% of the previous pivot's close and RSI at least 2 points lower, pivots at most 60 trading days apart.")
+        extra["pivots"] = [{"date": _d(c.index[i]), "close": round(float(c.iloc[i]), 2), "rsi": round(float(rsi.iloc[i]), 1)} for i in piv
+                           if start <= c.index[i] <= end]
+        for a, b in zip(piv[:-1], piv[1:]):
+            conf = b + w
+            if conf >= len(d) or not (start <= c.index[b] <= end) or b - a > 60:
+                continue
+            if c.iloc[b] >= 0.995 * c.iloc[a] and rsi.iloc[b] <= rsi.iloc[a] - 2:
+                evs.append({"date": c.index[conf], "pivot_date": _d(c.index[b]), "prev_pivot_date": _d(c.index[a]),
+                            "pivot_close": round(float(c.iloc[b]), 2), "prev_pivot_close": round(float(c.iloc[a]), 2),
+                            "pivot_rsi": round(float(rsi.iloc[b]), 1), "prev_pivot_rsi": round(float(rsi.iloc[a]), 1),
+                            "close": round(float(c.iloc[conf]), 4)})
+    elif signal == "bb_squeeze":
+        thr = thr or 0.10
+        bw = d["BW"].loc[inwin]
+        cut = float(bw.quantile(thr))
+        m = (d["BW"] <= cut) & inwin
+        days = list(m.index[m])
+        groups, cur = [], []
+        for t in days:      # merge squeeze days that are at most 5 trading days apart
+            if cur and d.index.get_loc(t) - d.index.get_loc(cur[-1]) > 5:
+                groups.append(cur)
+                cur = []
+            cur.append(t)
+        if cur:
+            groups.append(cur)
+        extra["definition"] = (f"Bandwidth = (upper - lower) / middle Bollinger band. A squeeze day has bandwidth in the lowest {int(thr * 100)}% of the days inside the window "
+                               f"(cut-off {round(cut, 4)}, computed on the whole window). Squeeze days at most 5 trading days apart form one squeeze period. "
+                               "Breakout = first close outside the bands within 20 trading days after the period's last day; it is false when the close 5 trading days later "
+                               "lies on the opposite side of the breakout-day close.")
+        extra["bandwidth_cutoff"] = round(cut, 4)
+        for g in groups:
+            lastpos = d.index.get_loc(g[-1])
+            mn = d.loc[g, "BW"].idxmin()
+            ev = {"date": g[-1], "squeeze_start": _d(g[0]), "squeeze_end": _d(g[-1]), "n_days": len(g),
+                  "min_bandwidth": round(float(d.loc[mn, "BW"]), 4), "min_bandwidth_date": _d(mn), "close": round(float(d.loc[g[-1], "Close"]), 4)}
+            brk = None
+            for j in range(lastpos + 1, min(lastpos + 21, len(d))):
+                r = d.iloc[j]
+                if r["Close"] > r["BB_Upper"] or r["Close"] < r["BB_Lower"]:
+                    brk = j
+                    break
+            if brk is None:
+                ev["breakout"] = "none within 20 trading days (or data ended)"
+            else:
+                up = d["Close"].iloc[brk] > d["BB_Upper"].iloc[brk]
+                ev["breakout_date"] = _d(d.index[brk])
+                ev["breakout_direction"] = "up" if up else "down"
+                ev["breakout_close"] = round(float(d["Close"].iloc[brk]), 4)
+                r5 = _fwd(d["Close"], brk, 5)
+                r20 = _fwd(d["Close"], brk, 20)
+                ev["breakout_20d_return_pct"] = _pct(r20)
+                ev["breakout_5d_return_pct"] = _pct(r5)
+                ev["false_breakout"] = None if r5 is None else bool((r5 < 0) if up else (r5 > 0))
+            evs.append(ev)
+    else:
+        raise ValueError(f"unknown signal '{signal}'; use one of {SIGNALS}")
+    return evs, extra
+
+
+def signal_event_study(ticker: str, signal: str, start: str = "", end: str = "", rsi_threshold: float = 0.0,
+                       horizons: str = "5,10,20", regimes: str = "", focus_month: str = "") -> dict:
+    sig = signal.strip().lower()
+    s, e = _ts(start, pd.Timestamp(DEFAULT_START)), _ts(end, ANALYSIS_DATE)
+    hs = sorted({int(x) for x in _csv(horizons) if x.isdigit() and 0 < int(x) <= 60}) or [5, 10, 20]
+    df = _with_indicators(ticker)
+    c = df["Close"]
+    evs, extra = _events_frame(df, sig, float(rsi_threshold or 0), s, e)
+
+    def fill(ev):
+        pos = int(c.index.get_loc(ev["date"]))
+        for h in hs:
+            ev[f"fwd_{h}d_pct"] = _pct(_fwd(c, pos, h))
+        ev["date"] = _d(ev["date"])
+        return ev
+
+    # raw events keep Timestamp dates until forward returns are computed
+    full = [fill(dict(x)) for x in evs]
+
+    def stats(rows):
+        out = {"n_events": len(rows)}
+        for h in hs:
+            out[f"{h}d"] = _summ([None if r[f"fwd_{h}d_pct"] is None else r[f"fwd_{h}d_pct"] / 100 for r in rows])
+        return out
+
+    regime_out = []
+    for rg in _csv(regimes):
+        if ":" not in rg:
+            continue
+        a, b = rg.split(":", 1)
+        ra, rb = pd.Timestamp(a), min(pd.Timestamp(b), ANALYSIS_DATE)
+        rows = [r for r in full if ra <= pd.Timestamp(r["date"]) <= rb]
+        regime_out.append({"regime": f"{_d(ra)} to {_d(rb)}", **stats(rows)})
+    focus = None
+    if focus_month and sig == "rsi_negative_divergence":
+        m0 = pd.Timestamp(focus_month + "-01")
+        seg = c.loc[(c.index >= m0) & (c.index < m0 + pd.offsets.MonthBegin(1)) & (c.index <= ANALYSIS_DATE)]
+        if not seg.empty:
+            top = seg.idxmax()
+            pv = [p for p in extra.get("pivots", [])]
+            near = [p for p in pv if abs((pd.Timestamp(p["date"]) - top).days) <= 7]
+            hit = [x for x in full if x.get("pivot_date") and abs((pd.Timestamp(x["pivot_date"]) - top).days) <= 7]
+            focus = {"month": focus_month, "highest_close_date": _d(top), "highest_close": round(float(seg.max()), 2),
+                     "rsi_on_that_day": round(float(df.loc[top, "RSI14"]), 1), "pivot_found_near_it": near[:1],
+                     "flagged_as_negative_divergence": bool(hit), "matching_events": hit[:2]}
+    shown = full if len(full) <= 30 else full[-30:]
+    overall = stats(full)
+    lines = [f"{ticker.upper()} {sig} events between {_d(s)} and {_d(e)}: {len(full)} events. " + extra.get("definition", "")]
+    for h in hs:
+        o = overall[f"{h}d"]
+        lines.append(f"{h}-day forward return after the event close: {o['n_complete']} complete windows, mean {o['mean_pct']}%, median {o['median_pct']}%, "
+                     f"positive in {o['positive_rate_pct']}% (windows not complete by 2026-09-10 are excluded).")
+    for r in regime_out:
+        lines.append(f"Regime {r['regime']}: {r['n_events']} events; " + "; ".join(
+            f"{h}d mean {r[f'{h}d']['mean_pct']}%, median {r[f'{h}d']['median_pct']}%, success rate {r[f'{h}d']['positive_rate_pct']}% (n={r[f'{h}d']['n_complete']})" for h in hs))
+    if sig != "bb_squeeze" and not regime_out:
+        for x in shown[-20:]:
+            extra_txt = ""
+            if sig == "rsi_above":
+                extra_txt = f", close {'OUTSIDE' if x['outside_upper_band'] else 'inside'} the upper Bollinger band"
+            elif sig in ("oversold_lower_band", "lower_band_touch"):
+                extra_txt = f", close {'below' if x['close_below_lower_band'] else 'above'} the lower band"
+            elif sig == "rsi_negative_divergence":
+                extra_txt = (f" (pivot {x['pivot_date']} close {x['pivot_close']} RSI {x['pivot_rsi']} vs previous pivot {x['prev_pivot_date']} "
+                             f"close {x['prev_pivot_close']} RSI {x['prev_pivot_rsi']})")
+            h_last = hs[-1]
+            rb = ""
+            if sig in ("oversold_lower_band", "lower_band_touch") and x.get(f"fwd_{h_last}d_pct") is not None:
+                rb = f" -> {'rebound (close higher)' if x[f'fwd_{h_last}d_pct'] > 0 else 'no rebound (close lower)'} after {h_last} trading days"
+            fw = ", ".join(f"{h}d {x[f'fwd_{h}d_pct']}%" if x[f'fwd_{h}d_pct'] is not None else f"{h}d n/a" for h in hs)
+            lines.append(f"Event {x['date']}: RSI {x['rsi'] if 'rsi' in x else x.get('pivot_rsi')}{extra_txt}; forward {fw}{rb}.")
+    if focus:
+        lines.append(f"Focus {focus['month']}: highest close {focus['highest_close']} on {focus['highest_close_date']} (RSI {focus['rsi_on_that_day']}); "
+                     f"flagged as negative divergence by this definition: {'yes' if focus['flagged_as_negative_divergence'] else 'no'}.")
+    out = {"ticker": ticker.upper(), "signal": sig, "as_of": _d(ANALYSIS_DATE), "window": [_d(s), _d(e)], "definition": extra.get("definition"),
+           "n_events": len(full), "overall": overall, "regimes": regime_out, "focus": focus,
+           "events_shown": ("all" if len(full) <= 30 else "latest 30 of %d" % len(full)), "events": shown, "summary_lines": lines,
+           "warnings": ["Events from consecutive days are merged, but events within a few weeks can still overlap in their forward windows.",
+                        "Forward returns are close-to-close and exclude trading costs. Past statistics are not a forecast."]}
+    if sig == "bb_squeeze":
+        out["bandwidth_cutoff"] = extra["bandwidth_cutoff"]
+        out.pop("overall")
+        out["lines_note"] = "forward returns for squeezes are measured from the squeeze end; breakout returns are in each event"
+        out["summary_lines"] = [lines[0]] + [
+            f"Squeeze {x['squeeze_start']} to {x['squeeze_end']} ({x['n_days']} days, narrowest bandwidth {x['min_bandwidth']} on {x['min_bandwidth_date']}): "
+            + (f"breakout {x['breakout_direction']} on {x['breakout_date']}; 5-day return {x['breakout_5d_return_pct']}%, 20-day return {x['breakout_20d_return_pct']}% from the breakout close; "
+               f"false breakout: {'yes' if x['false_breakout'] else 'no' if x['false_breakout'] is not None else 'cannot tell yet'}."
+               if "breakout_date" in x else x["breakout"] + ".") for x in full]
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 3. rule backtest
+# ---------------------------------------------------------------------------
+
+def backtest_rule_study(ticker: str, in_sample_start: str = "2024-01-01", in_sample_end: str = "2025-12-31",
+                        out_sample_start: str = "2026-01-01", out_sample_end: str = "2026-09-10",
+                        rsi_below: float = 30.0, hold_days: int = 10, cost_pct_per_side: float = 0.1) -> dict:
+    df = _with_indicators(ticker)
+    sig = (df["Close"] < df["BB_Lower"]) & (df["RSI14"] < rsi_below)
+    o, c = df["Open"], df["Close"]
+    n = len(df)
+
+    def run(a, b):
+        a, b = pd.Timestamp(a), min(pd.Timestamp(b), ANALYSIS_DATE)
+        idx = [i for i in range(n) if a <= df.index[i] <= b]
+        if not idx:
+            return None
+        lo, hi = idx[0], idx[-1]
+        trades, i, open_excl = [], lo, 0
+        while i < hi:
+            if sig.iloc[i] and i + 1 <= hi:
+                e, x = i + 1, i + 1 + hold_days
+                if x > hi:
+                    open_excl += 1
+                    break
+                gross = float(c.iloc[x] / o.iloc[e] - 1)
+                net = (1 + gross) * (1 - cost_pct_per_side / 100) ** 2 - 1
+                trades.append({"signal_date": _d(df.index[i]), "entry_date": _d(df.index[e]), "exit_date": _d(df.index[x]),
+                               "gross_pct": _pct(gross), "net_pct": _pct(net)})
+                i = x + 1
+            else:
+                i += 1
+        nets = np.array([t["net_pct"] / 100 for t in trades]) if trades else np.array([])
+        tot_net = float(np.prod(1 + nets) - 1) if len(nets) else 0.0
+        tot_gross = float(np.prod([1 + t["gross_pct"] / 100 for t in trades]) - 1) if trades else 0.0
+        bh = float(c.iloc[hi] / o.iloc[lo] - 1)
+        t_stat = None
+        if len(nets) > 2 and nets.std(ddof=1) > 0:
+            t_stat = round(float(nets.mean() / (nets.std(ddof=1) / np.sqrt(len(nets)))), 2)
+        return {"period": f"{_d(df.index[lo])} to {_d(df.index[hi])}", "n_trades": len(trades),
+                "win_rate_pct": None if not trades else round(float((nets > 0).mean()) * 100, 1),
+                "mean_net_trade_pct": None if not trades else _pct(nets.mean()), "total_gross_return_pct": _pct(tot_gross),
+                "total_net_return_pct_after_costs": _pct(tot_net), "buy_and_hold_return_pct": _pct(bh),
+                "mean_trade_t_stat": t_stat, "trades_excluded_window_not_complete": open_excl, "trades": trades[:15]}
+
+    ins = run(in_sample_start, in_sample_end)
+    oos = run(out_sample_start, out_sample_end)
+    flags = {
+        "oos_n_trades_at_least_30": bool(oos and oos["n_trades"] >= 30),
+        "oos_net_return_positive": bool(oos and oos["total_net_return_pct_after_costs"] > 0),
+        "oos_beats_buy_and_hold": bool(oos and oos["total_net_return_pct_after_costs"] > oos["buy_and_hold_return_pct"]),
+        "in_sample_net_return_positive": bool(ins and ins["total_net_return_pct_after_costs"] > 0),
+    }
+    validated = all(flags.values())
+    lines = [f"Rule: signal day close < lower Bollinger band AND RSI(14) < {rsi_below}; buy at the next day's open, sell at the close of the {hold_days}th trading day after the entry day; "
+             f"no new entry while a trade is open; cost {cost_pct_per_side}% per side (assumed, round trip {2 * cost_pct_per_side}%)."]
+    for nm, r in (("In-sample", ins), ("Out-of-sample", oos)):
+        if r is None:
+            lines.append(f"{nm}: no data in the period.")
+            continue
+        lines.append(f"{nm} {r['period']}: {r['n_trades']} trades, win rate {r['win_rate_pct']}%, total return after costs {r['total_net_return_pct_after_costs']}% "
+                     f"(before costs {r['total_gross_return_pct']}%), buy-and-hold {r['buy_and_hold_return_pct']}%, mean trade t-statistic {r['mean_trade_t_stat']}.")
+    lines.append("Validation checks: " + ", ".join(f"{k}={v}" for k, v in flags.items()) + ". Verdict: "
+                 + ("the rule passes these simple checks, which is still only weak evidence." if validated else
+                    "NOT validated: at least one check failed (small samples and no significance test make any positive result unreliable)."))
+    return {"ticker": ticker.upper(), "as_of": _d(ANALYSIS_DATE), "rule": lines[0], "in_sample": ins, "out_of_sample": oos,
+            "validation_checks": flags, "verdict": "validated_weakly" if validated else "not_validated", "summary_lines": lines,
+            "warnings": ["Cost level is an assumption (not from the question). Few trades give very uncertain statistics.",
+                         "Rule parameters were fixed by the question; no optimisation was done, but only one rule on one stock was tested."]}

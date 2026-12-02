@@ -1746,6 +1746,69 @@ def analyze_macro_stock_relationship(
         return {"error": str(exc)}
 
 
+from analysis import price_studies as _ps
+
+
+@mcp.tool()
+def price_window_study(tickers: str, start: str = "", end: str = "", benchmarks: str = "", event_quarter: str = "") -> dict:
+    """
+    Price study over a date window for one or more stocks: total return, maximum drawdown with its peak date, highest and lowest close, rise from the low, RSI(14) above 80 days, Bollinger position, volume vs 20-day average, ranking, abnormal return vs benchmarks, reaction after a quarterly disclosure.
+
+    Args:
+        tickers:       Comma-separated tickers, e.g. 'KRDMD,PGSUS,TUPRS'.
+        start / end:   'YYYY-MM-DD' window (defaults 2024-01-01 and 2026-09-10).
+        benchmarks:    Optional comma-separated benchmarks for abnormal return, e.g. 'EREGL,XU100'.
+        event_quarter: Optional quarter such as '2026Q2': adds 1/5/20-day return and abnormal return after its (estimated) disclosure date.
+    """
+    try:
+        return _sanitise(_ps.price_window_study(tickers, start, end, benchmarks, event_quarter))
+    except (ValueError, KeyError) as exc:
+        return {"error": str(exc)}
+
+
+@mcp.tool()
+def signal_event_study(ticker: str, signal: str, start: str = "", end: str = "", rsi_threshold: float = 0.0,
+                       horizons: str = "5,10,20", regimes: str = "", focus_month: str = "") -> dict:
+    """
+    Dated event list with forward returns (mean, median, success rate) for one signal: 'rsi_above' (RSI above a level, default 80), 'oversold_lower_band' (RSI<=30 and lower Bollinger band touch), 'lower_band_touch', 'rsi_negative_divergence', 'bb_squeeze' (band-width squeeze and breakout).
+
+    Args:
+        ticker:        Short BIST ticker.
+        signal:        One of rsi_above, oversold_lower_band, lower_band_touch, rsi_negative_divergence, bb_squeeze.
+        start / end:   'YYYY-MM-DD' window (defaults 2024-01-01 and 2026-09-10).
+        rsi_threshold: Optional RSI level (0 = signal default).
+        horizons:      Forward horizons in trading days, e.g. '5,10' (default '5,10,20').
+        regimes:       Optional 'start:end,start:end' ranges; statistics are reported per range.
+        focus_month:   Optional 'YYYY-MM' (divergence only): was that month's top a divergence?
+    """
+    try:
+        return _sanitise(_ps.signal_event_study(ticker, signal, start, end, rsi_threshold, horizons, regimes, focus_month))
+    except (ValueError, KeyError) as exc:
+        return {"error": str(exc)}
+
+
+@mcp.tool()
+def backtest_signal_rule(ticker: str, in_sample_start: str = "2024-01-01", in_sample_end: str = "2025-12-31",
+                         out_sample_start: str = "2026-01-01", out_sample_end: str = "2026-09-10",
+                         rsi_below: float = 30.0, hold_days: int = 10, cost_pct_per_side: float = 0.1) -> dict:
+    """
+    Test the rule 'close below the lower Bollinger band AND RSI(14) below a level: buy at the next open, sell after N trading days' with an in-sample and an out-of-sample period: trade count, win rate, return after costs, buy-and-hold return, validation checks.
+
+    Args:
+        ticker:            Short BIST ticker.
+        in_sample_start / in_sample_end:   In-sample period.
+        out_sample_start / out_sample_end: Out-of-sample period.
+        rsi_below:         RSI threshold (default 30).
+        hold_days:         Trading days to hold (default 10).
+        cost_pct_per_side: Trading cost in percent per side (default 0.1, an assumption).
+    """
+    try:
+        return _sanitise(_ps.backtest_rule_study(ticker, in_sample_start, in_sample_end, out_sample_start, out_sample_end,
+                                                 rsi_below, hold_days, cost_pct_per_side))
+    except (ValueError, KeyError) as exc:
+        return {"error": str(exc)}
+
+
 # ---------------------------------------------------------------------------
 # Entry point — stdio transport (MCP standard)
 # ---------------------------------------------------------------------------

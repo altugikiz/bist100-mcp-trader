@@ -31,6 +31,11 @@ _TEXT = {
              "(quarter end plus 30 or 45 days), not real KAP timestamps; say what the 'vs sector' benchmark is (benchmark_type; "
              "XU100 when the stock has no sector peers); say it is association, not causation, with small samples; and say the "
              "20-day window after the latest quarter is incomplete if the tool says so."),
+    "studies": ("The tool results above already answer the question. Write the final answer now, in the question's language, answering every part of the "
+                "question in order and quoting the summary_lines numbers and dates exactly (no new percentages, sums or differences of your own): "
+                "give the dated events or the figures asked for, state the definitions the tool used (thresholds, windows, costs), say which "
+                "windows were incomplete, name the listed event that falls in each period or date named in the question with its forward return, and answer yes/no sub-questions only as far as the numbers support them. Mention the tool warnings "
+                "(small samples, assumed costs, estimated disclosure dates, association not causation) and end with the label INVESTIGATE."),
     "catchup": ("The tool results above already answer the question. Write the final answer now, in the question's language: "
                 "name the most lagging stock with its lag_5d_pct, lag_10d_pct and lag_20d_pct from laggard_diagnosis (percentages as given, no recomputing), then quote the backtest evidence_summary for "
                 "5, 10 and 20 days (catch-up rate, baseline, p-value, false positives), the label verdict, and the "
@@ -40,7 +45,7 @@ _TEXT = {
 
 
 def final_instruction(kind: str, advice_ticker: str | None = None) -> str:
-    """kind: macro, events, state, weekday, fund, catchup, or advice (advice_ticker = the stock named in the question, if any)."""
+    """kind: macro, events, state, weekday, fund, catchup, studies, or advice (advice_ticker = the stock named in the question, if any)."""
     if kind == "advice":
         text = ("Write the final answer now, in the question's language. You cannot give a buy or sell call, a guarantee or a price target, "
                 "and a claim that a stock will surely rise is not verified by data: say so plainly. "

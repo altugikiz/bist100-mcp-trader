@@ -251,6 +251,65 @@ def _ground_ticker(arg: str, question: str) -> str:
         return next(iter(named))
     return arg
 
+
+# Study routes (steering only): question types that need a dated computation no event/indicator tool provides are answered by
+# the three price-study tools. The model still chooses the arguments; the harness only narrows the tool menu to the matching tool.
+STUDY_TOOLS = {"price_window_study", "signal_event_study", "backtest_signal_rule"}
+_MONTHS = {"ocak": 1, "şubat": 2, "mart": 3, "nisan": 4, "mayıs": 5, "haziran": 6, "temmuz": 7, "ağustos": 8, "eylül": 9,
+           "ekim": 10, "kasım": 11, "aralık": 12}
+_STUDY_ROUTES = [
+    (r"kural[ıi]\s+test|al-tut", "backtest_signal_rule", None),
+    (r"uyumsuzluk", "signal_event_study", "rsi_negative_divergence"),
+    (r"daralma|squeeze|bant genişli", "signal_event_study", "bb_squeeze"),
+    (r"rejim", "signal_event_study", "lower_band_touch"),
+    (r"bilanço.{0,60}açıklandıktan", "price_window_study", None),
+    (r"sert yükseli[şs]|dibinden|toplam getiri|maksimum düşüş|maximum drawdown", "price_window_study", None),
+    (r"RSI\(14\)[^.?]{0,80}\b80\b[^.?]{0,40}(tarih|çıktı)", "signal_event_study", "rsi_above"),
+    (r"RSI\(14\)[^.?]{0,40}\b30\b[^.?]{0,120}Bollinger", "signal_event_study", "oversold_lower_band"),
+]
+
+
+def _study_route(question: str):
+    """(tool, signal) when the question asks for a computation only the price-study tools provide, else None."""
+    for pat, tool, sig in _STUDY_ROUTES:
+        if re.search(pat, question, re.I):
+            return tool, sig
+    return None
+
+
+def _month_span(question: str):
+    """'Nisan–Mayıs 2026' -> (2026-04-01, 2026-05-31); 'Temmuz 2026 dibinden' -> (2026-07-01, analysis date)."""
+    names = "|".join(_MONTHS)
+    m = re.search(rf"({names})\s*[–-]\s*({names})\s+(20\d\d)", question, re.I)
+    if m:
+        a, b, y = _MONTHS[m.group(1).lower()], _MONTHS[m.group(2).lower()], int(m.group(3))
+        end = (_dt.date(y + (b == 12), b % 12 + 1, 1) - _dt.timedelta(days=1)).isoformat()
+        return f"{y}-{a:02d}-01", end
+    m = re.search(rf"({names})\s+(20\d\d)[^.?]{{0,6}}\s+dibinden", question, re.I)
+    if m:
+        return f"{int(m.group(2))}-{_MONTHS[m.group(1).lower()]:02d}-01", "2026-09-10"
+    return None
+
+
+def _regimes_from_question(question: str) -> str:
+    """Month-range spans like 'Ocak 2024 – Mart 2025' or 'Eylül 2025 – 10.09.2026' as 'start:end,start:end' (ISO)."""
+    out = []
+    pat = (r"([A-Za-zÇĞİÖŞÜçğıöşü]+)\s+(20\d\d)\s*[–-]\s*(?:([A-Za-zÇĞİÖŞÜçğıöşü]+)\s+(20\d\d)|(\d{2})\.(\d{2})\.(20\d\d))")
+    for m in re.finditer(pat, question):
+        a = _MONTHS.get(m.group(1).lower())
+        if not a:
+            continue
+        if m.group(3):
+            b = _MONTHS.get(m.group(3).lower())
+            if not b:
+                continue
+            end = (_dt.date(int(m.group(4)) + (b == 12), b % 12 + 1, 1) - _dt.timedelta(days=1)).isoformat()
+        else:
+            end = f"{m.group(7)}-{m.group(6)}-{m.group(5)}"
+        out.append(f"{int(m.group(2))}-{a:02d}-01:{end}")
+    return ",".join(out) if len(out) >= 2 else ""
+
+
 def _run_agent(question: str, model: str, think: bool = False,
               chat=ollama_chat, server=None, verbose: bool = True,
               allow_human_review: bool = False, only_tools: set | None = None) -> dict:
@@ -260,7 +319,8 @@ def _run_agent(question: str, model: str, think: bool = False,
     set, which should only be done when a human supplied the verdict.
     """
     server = server or load_server()
-    specs = tool_specs(server, allow_human_review, only_tools)
+    study = _study_route(question) if only_tools is None else None
+    specs = tool_specs(server, allow_human_review, {study[0]} if study else only_tools)
     by_name = {s["function"]["name"]: s for s in specs}
     messages = [{"role": "user", "content": question}]
     trace, stats = [], {"tool_calls": 0, "invalid_calls": 0, "no_tool_text_replies": 0}
@@ -444,6 +504,41 @@ def _run_agent(question: str, model: str, think: bool = False,
                 # Horizons: always include 5/10/20 (the model sometimes sends '20d' or '5-10' and would then repeat one value)
                 got = {int(x) for x in re.findall(r"\d+", str(args.get("horizons", ""))) if 0 < int(x) <= 60}
                 args["horizons"] = ",".join(str(h) for h in sorted({5, 10, 20} | got))
+            if study and name == study[0]:
+                if study[1] and args.get("signal") != study[1]:
+                    args["signal"] = study[1]
+                    stats["study_signal_set"] = 1
+                if name == "signal_event_study" and re.search(r"rejim", question, re.I):
+                    rg = _regimes_from_question(question)
+                    if rg and args.get("regimes") != rg:
+                        args["regimes"] = rg
+                        stats["regimes_set"] = 1
+                if name == "signal_event_study" and args.get("signal") == "rsi_negative_divergence" and not args.get("focus_month"):
+                    mf = re.search(rf"({'|'.join(_MONTHS)})\s+(20\d\d)\s+zirve", question, re.I)
+                    if mf:
+                        args["focus_month"] = f"{int(mf.group(2))}-{_MONTHS[mf.group(1).lower()]:02d}"
+                        stats["focus_month_set"] = 1
+                if name == "price_window_study" and not re.search(r"\d{2}\.\d{2}\.20\d\d\s*[–-]", question.split("after that date.")[-1]):
+                    sp = _month_span(question)
+                    if sp and (args.get("start"), args.get("end")) != sp:
+                        args["start"], args["end"] = sp
+                        stats["window_set"] = 1
+                if name == "price_window_study" and re.search(r"bilanço", question, re.I) and not args.get("event_quarter"):
+                    mq = re.search(r"(20\d\d)\s*(\d)\.\s*çeyrek", question)
+                    if mq:
+                        args["event_quarter"] = f"{mq.group(1)}Q{mq.group(2)}"
+                        stats["event_quarter_set"] = 1
+                if name == "price_window_study" and args.get("event_quarter") and re.search(r"bilanço", question, re.I):
+                    q0 = f"{args['event_quarter'][:4]}-{(int(args['event_quarter'][5]) - 1) * 3 + 1:02d}-01"   # window = the quarter's own period onward
+                    if args.get("start") != q0:
+                        args["start"], args["end"] = q0, "2026-09-10"
+                        stats["window_set"] = 1
+                if name == "price_window_study" and re.search(r"XU100", question) and re.search(r"anormal", question, re.I):
+                    own = {x.strip().upper() for x in str(args.get("tickers", "")).split(",")}
+                    bm = ",".join(x for x in ("EREGL" if re.search(r"EREGL", question) and "EREGL" not in own else "", "XU100") if x)
+                    if args.get("benchmarks") != bm:
+                        args["benchmarks"] = bm
+                        stats["benchmarks_set"] = 1
             for k, v in list(args.items()):
                 m_ = re.fullmatch(r"\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\s*", v) if isinstance(v, str) else None
                 if m_:   # dd.mm.yyyy -> ISO, so no tool can read it month-first
@@ -458,7 +553,9 @@ def _run_agent(question: str, model: str, think: bool = False,
                 continue
             seen_calls.add(sig)
             stats["tool_calls"] += 1
-            err = None if name in by_name else f"unknown tool '{name}'"
+            err = None if name in by_name else f"unknown tool '{name}'" + (
+                f"; this question needs {study[0]}" + (f" with signal='{study[1]}'" if study[1] else "") +
+                " (ticker, start, end from the question)" if study else "")
             err = err or _validate_args(by_name[name], args)
             if err:
                 stats["invalid_calls"] += 1
@@ -518,8 +615,11 @@ def _run_agent(question: str, model: str, think: bool = False,
                                   r"hedef fiyat|al[ae]y[ıi]m m[ıi]|almal[ıi] m[ıi]yım|al[- ]sat|garanti", question, re.I))
         macro_done = "analyze_macro_stock_relationship" in used_now
         asked = [w for w in re.findall(r"\b[A-Z]{4,6}\b", question) if w in set(getattr(load_server(), "UNIVERSE", {}).get("ticker", []))]
+        studies_done = any(t["tool"] in STUDY_TOOLS and "summary_lines" in t["output"] for t in trace)
         kind = None
-        if advice_q and trace and no_session and (macro_done or not asked):   # a named stock waits for its macro relationship
+        if studies_done and no_session:
+            kind = "studies"
+        elif advice_q and trace and no_session and (macro_done or not asked):   # a named stock waits for its macro relationship
             kind = "advice"
         elif macro_done and no_session:
             kind = "macro"

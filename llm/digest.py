@@ -33,6 +33,8 @@ def _trim(name, d):
             d["statistics"] = {k: _pick(v, _STAT_LIST) for k, v in d["statistics"].items() if isinstance(v, dict)}
         if isinstance(d.get("standard_comparisons"), dict):
             d["standard_comparisons"] = {k: _pick(v, _STAT) for k, v in d["standard_comparisons"].items() if isinstance(v, dict)}
+    elif name in ("price_window_study", "signal_event_study", "backtest_signal_rule") and "summary_lines" in d:
+        d = {k: d[k] for k in ("ticker", "signal", "as_of", "window", "summary_lines", "warnings", "verdict") if k in d}
     elif name == "run_full_analysis":
         d = {k: v for k, v in d.items() if k != "observed_context_summary"}
     elif name == "backtest_sector_catchup" and isinstance(d.get("results"), dict):
