@@ -1,0 +1,122 @@
+[
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. EREGL, TUPRS ve THYAO hisselerinin 01.01.2024 - 10.09.2026 arasındaki toplam getirisini bulup büyükten küçüğe sırala.",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. THYAO'nun 01.01.2024 – 10.09.2026 arasında en büyük değer kaybı (maximum drawdown) kaç oldu, tepe noktası hangi gün?",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. What is the total return and the maximum drawdown of EREGL between 01.01.2024 and 10.09.2026, and when was the peak?",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. EREGL'de RSI(14) hangi günlerde 80'in üstüne çıktı? O gün kapanış üst Bollinger bandının dışında mıydı, sonraki 20 işlem gününde ne oldu? (01.01.2024 – 10.09.2026)",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. On which dates did the RSI(14) of THYAO rise above 80 between 01.01.2024 and 10.09.2026, and what happened in the next 20 trading days?",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. EREGL'de RSI(14) 30'un altına inip fiyat alt Bollinger bandına değen günleri listele ve 10 ve 20 gün sonrasındaki getirileri ver.",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. List the days when THYAO's RSI(14) was at or below 30 while price touched the lower Bollinger band, with the 10- and 20-day returns afterwards.",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. THYAO için kapanış alt Bollinger bandının altındayken ve RSI 30'un altındayken ertesi gün açılışta alıp 10 gün sonra satan stratejiyi 2024-2025 örneklem içi, 2026 örneklem dışı olarak sına; maliyet sonrası getiri ve al-tut sonucunu ver.",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. Backtest this rule on EREGL: buy next open when close is below the lower Bollinger band and RSI(14) is under 30, sell after 10 trading days. In-sample 01.01.2024-31.12.2025, out-of-sample 01.01.2026-10.09.2026; give number of trades, win rate, net return after costs and buy-and-hold.",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. THYAO'da 01.01.2024 – 10.09.2026 arasında RSI ile fiyat arasında negatif uyumsuzluk var mı? Pivot tanımını açıkla, her olaydan 20 gün sonraki getiriyi ver.",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. Find bearish RSI divergence candidates in EREGL between 01.01.2024 and 10.09.2026 and report the 20-day return after each.",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. EREGL'de 01.09.2025 – 10.09.2026 arasında Bollinger bant sıkışmalarını (bant genişliği daralması) bul, kırılım yönünü ve 20 günlük getiriyi ver.",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. Find the Bollinger band squeezes of THYAO between 01.09.2025 and 10.09.2026 and the breakout direction after each.",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. THYAO'da Mart 2026 – Nisan 2026 arasında yaşanan sert yükselişi analiz et; EREGL ve XU100'e göre anormal getiriyi hesapla.",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. EREGL'nin Nisan–Mayıs 2026 rallisini incele: yükseliş oranı, RSI, hacim; XU100'e göre anormal getirisi ne kadar?",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. THYAO'da alt Bollinger bandına temas olaylarını iki döneme ayır: Ocak 2024 – Mart 2025 ve Eylül 2025 – 10.09.2026. Her dönem için olay sayısı, 5 ve 10 gün sonrası ortalama getiri ve başarı oranı nedir?",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. Split THYAO's lower Bollinger band touches into two regimes (January 2024 – March 2025 and September 2025 – 10.09.2026) and compare the 5- and 10-day returns.",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. EREGL'in 2026 2. çeyrek bilançosunun açıklanmasından sonraki 1, 5 ve 20 günlük getiriyi XU100 ile karşılaştır.",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. How did THYAO perform 1, 5 and 20 trading days after its 2026 Q2 earnings were disclosed, relative to XU100?",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. EREGL'de Temmuz 2026 dibinden bugüne yükseliş oranı nedir, RSI 80'i aştı mı?",
+  "allowed": [],
+  "contains": [],
+  "must_all": []
+ }
+]

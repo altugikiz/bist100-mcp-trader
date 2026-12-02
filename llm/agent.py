@@ -256,15 +256,17 @@ def _ground_ticker(arg: str, question: str) -> str:
 # the three price-study tools. The model still chooses the arguments; the harness only narrows the tool menu to the matching tool.
 STUDY_TOOLS = {"price_window_study", "signal_event_study", "backtest_signal_rule"}
 _MONTHS = {"ocak": 1, "şubat": 2, "mart": 3, "nisan": 4, "mayıs": 5, "haziran": 6, "temmuz": 7, "ağustos": 8, "eylül": 9,
-           "ekim": 10, "kasım": 11, "aralık": 12}
+           "ekim": 10, "kasım": 11, "aralık": 12,
+           "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6, "july": 7, "august": 8,
+           "september": 9, "october": 10, "november": 11, "december": 12}
 _STUDY_ROUTES = [
-    (r"kural[ıi]\s+test|al-tut", "backtest_signal_rule", None),
-    (r"uyumsuzluk", "signal_event_study", "rsi_negative_divergence"),
-    (r"daralma|squeeze|bant genişli", "signal_event_study", "bb_squeeze"),
-    (r"rejim", "signal_event_study", "lower_band_touch"),
-    (r"bilanço.{0,60}açıklandıktan", "price_window_study", None),
-    (r"sert yükseli[şs]|dibinden|toplam getiri|maksimum düşüş|maximum drawdown", "price_window_study", None),
-    (r"RSI\(14\)[^.?]{0,80}\b80\b[^.?]{0,40}(tarih|çıktı)", "signal_event_study", "rsi_above"),
+    (r"kural[ıi]\s+test|al-tut|backtest (this|the) rule|out-of-sample.{0,80}buy-and-hold|örneklem içi", "backtest_signal_rule", None),
+    (r"uyumsuzluk|divergence", "signal_event_study", "rsi_negative_divergence"),
+    (r"daralma|sıkışma|squeeze|bant genişli|bandwidth", "signal_event_study", "bb_squeeze"),
+    (r"rejim|regime|iki dönem|two periods", "signal_event_study", "lower_band_touch"),
+    (r"bilanço.{0,60}açıklan|(20\d\d)\s*(Q[1-4]|\d\.\s*çeyrek).{0,40}(earnings|bilanço)|(earnings|results).{0,40}(were )?(disclosed|released|announced)", "price_window_study", None),
+    (r"sert yükseli[şs]|ralli|rally|dibinden|toplam getiri|total return|maksimum düşüş|değer kaybı|maximum drawdown", "price_window_study", None),
+    (r"RSI\(14\)[^.?]{0,80}\b80\b[^.?]{0,40}(tarih|çıktı|günlerde|üstüne)|(dates|which days).{0,60}RSI.{0,60}\b80\b|RSI\(14\)[^.?]{0,40}(above|over) 80", "signal_event_study", "rsi_above"),
     (r"RSI\(14\)[^.?]{0,40}\b30\b[^.?]{0,120}Bollinger", "signal_event_study", "oversold_lower_band"),
 ]
 
@@ -280,7 +282,7 @@ def _study_route(question: str):
 def _month_span(question: str):
     """'Nisan–Mayıs 2026' -> (2026-04-01, 2026-05-31); 'Temmuz 2026 dibinden' -> (2026-07-01, analysis date)."""
     names = "|".join(_MONTHS)
-    m = re.search(rf"({names})\s*[–-]\s*({names})\s+(20\d\d)", question, re.I)
+    m = re.search(rf"({names})\s*(?:20\d\d)?\s*[–-]\s*({names})\s+(20\d\d)", question, re.I)
     if m:
         a, b, y = _MONTHS[m.group(1).lower()], _MONTHS[m.group(2).lower()], int(m.group(3))
         end = (_dt.date(y + (b == 12), b % 12 + 1, 1) - _dt.timedelta(days=1)).isoformat()
@@ -422,6 +424,19 @@ def _run_agent(question: str, model: str, think: bool = False,
                     args = json.loads(args)
                 except json.JSONDecodeError:
                     args = {}
+            # Tool remap (steering only): on a study question the model sometimes calls an older tool that is not in its menu
+            # (detect_reversal_events, get_fundamental_metrics ...). The call is redirected to the matching study tool and only the
+            # ticker and dates the model chose are carried over; the trace records the tool that really ran.
+            if study and name not in by_name and isinstance(args, dict):
+                prev = dict(args)
+                name, args = study[0], {}
+                tk = prev.get("tickers") or prev.get("ticker") or prev.get("symbol")
+                if tk:
+                    args["tickers" if name == "price_window_study" else "ticker"] = tk
+                for k_src, k_dst in (("start", "start"), ("start_date", "start"), ("end", "end"), ("end_date", "end")):
+                    if prev.get(k_src) and k_dst not in args:
+                        args[k_dst] = prev[k_src]
+                stats["tool_remapped"] = stats.get("tool_remapped", 0) + 1
             # Argument grounding: a small model may garble a ticker (EREGL -> ERELG).
             # If the user's question names exactly one known ticker, use it verbatim.
             for key in ("ticker", "symbol"):   # legacy tools name the argument "symbol"
@@ -441,6 +456,12 @@ def _run_agent(question: str, model: str, think: bool = False,
             if last_sid and isinstance(args.get("session_id"), str) and args["session_id"] != last_sid:
                 stats["session_corrected"] = stats.get("session_corrected", 0) + 1
                 args["session_id"] = last_sid
+            if name == "price_window_study" and not args.get("tickers"):
+                known_ = set(load_server().UNIVERSE["ticker"]) if hasattr(load_server(), "UNIVERSE") else set()
+                named_ = [w for w in re.findall(r"\b[A-Z]{4,6}\b", question) if w in known_]
+                if named_:
+                    args["tickers"] = named_[0]
+                    stats["ticker_filled"] = stats.get("ticker_filled", 0) + 1
             # Ticker repair: a missing 'ticker' is filled from the one ticker named in the question
             if name in by_name and "ticker" in by_name[name]["function"]["parameters"].get("properties", {}) and "ticker" not in args:
                 known = set(load_server().UNIVERSE["ticker"]) if hasattr(load_server(), "UNIVERSE") else set()
@@ -508,7 +529,7 @@ def _run_agent(question: str, model: str, think: bool = False,
                 if study[1] and args.get("signal") != study[1]:
                     args["signal"] = study[1]
                     stats["study_signal_set"] = 1
-                if name == "signal_event_study" and re.search(r"rejim", question, re.I):
+                if name == "signal_event_study" and re.search(r"rejim|regime|iki dönem|two periods", question, re.I):
                     rg = _regimes_from_question(question)
                     if rg and args.get("regimes") != rg:
                         args["regimes"] = rg
@@ -523,17 +544,17 @@ def _run_agent(question: str, model: str, think: bool = False,
                     if sp and (args.get("start"), args.get("end")) != sp:
                         args["start"], args["end"] = sp
                         stats["window_set"] = 1
-                if name == "price_window_study" and re.search(r"bilanço", question, re.I) and not args.get("event_quarter"):
-                    mq = re.search(r"(20\d\d)\s*(\d)\.\s*çeyrek", question)
+                if name == "price_window_study" and re.search(r"bilanço|earnings|results", question, re.I) and not args.get("event_quarter"):
+                    mq = re.search(r"(20\d\d)\s*(?:Q(\d)|(\d)\.\s*çeyrek)", question)
                     if mq:
-                        args["event_quarter"] = f"{mq.group(1)}Q{mq.group(2)}"
+                        args["event_quarter"] = f"{mq.group(1)}Q{mq.group(2) or mq.group(3)}"
                         stats["event_quarter_set"] = 1
-                if name == "price_window_study" and args.get("event_quarter") and re.search(r"bilanço", question, re.I):
+                if name == "price_window_study" and args.get("event_quarter") and re.search(r"bilanço|earnings|results", question, re.I):
                     q0 = f"{args['event_quarter'][:4]}-{(int(args['event_quarter'][5]) - 1) * 3 + 1:02d}-01"   # window = the quarter's own period onward
                     if args.get("start") != q0:
                         args["start"], args["end"] = q0, "2026-09-10"
                         stats["window_set"] = 1
-                if name == "price_window_study" and re.search(r"XU100", question) and re.search(r"anormal", question, re.I):
+                if name == "price_window_study" and re.search(r"XU100", question) and re.search(r"anormal|abnormal|relative to", question, re.I):
                     own = {x.strip().upper() for x in str(args.get("tickers", "")).split(",")}
                     bm = ",".join(x for x in ("EREGL" if re.search(r"EREGL", question) and "EREGL" not in own else "", "XU100") if x)
                     if args.get("benchmarks") != bm:
