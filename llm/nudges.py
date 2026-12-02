@@ -34,7 +34,7 @@ _TEXT = {
     "studies": ("The tool results above already answer the question. Write the final answer now, in the question's language, answering every part of the "
                 "question in order and quoting the summary_lines numbers and dates exactly (no new percentages, sums or differences of your own): "
                 "give the dated events or the figures asked for, state the definitions the tool used (thresholds, windows, costs), say which "
-                "windows were incomplete, name the listed event that falls in each period or date named in the question with its forward return, and answer yes/no sub-questions only as far as the numbers support them. Mention the tool warnings "
+                "windows were incomplete, name the listed event that falls in each period or date named in the question with its forward return, and answer yes/no sub-questions only as far as the numbers support them. If summary_lines contain a line that starts with 'Same signal in both regimes' / 'Sinyal iki rejimde', 'Regime indicator' / 'Rejim göstergesi', 'Dependence on a single move' / 'Tek harekete', or a 'Reading vs' / 'karşılaştırma' line, quote it, and use the window printed in the first summary line as the window of the study. Mention the tool warnings "
                 "(small samples, assumed costs, estimated disclosure dates, association not causation) and end with the label INVESTIGATE."),
     "report": ("The tool result above is the full report. Write the final answer now, in the question's language, following summary_lines exactly: for every "
                "ticker the four numbered sections (1) observed context, (2) committed evidence set with every id E1, E2 ... and its statement copied word for word, "

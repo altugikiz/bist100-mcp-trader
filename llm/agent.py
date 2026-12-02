@@ -537,6 +537,8 @@ def _run_agent(question: str, model: str, think: bool = False,
                 got = {int(x) for x in re.findall(r"\d+", str(args.get("horizons", ""))) if 0 < int(x) <= 60}
                 args["horizons"] = ",".join(str(h) for h in sorted({5, 10, 20} | got))
             if study and name == study[0]:
+                if re.search(r"[çğıöşüÇĞİÖŞÜ]|\b(ve|mi|mı|mu|mü|hangi|kaç|nedir|için)\b", question.split("after that date.")[-1]) and args.get("lang") != "tr":
+                    args["lang"] = "tr"   # Turkish question -> Turkish summary_lines
                 if name == "backtest_signal_rule" and re.search(r"trend takip|trend-following|trend following|walk-forward", question, re.I) \
                         and args.get("rule") != "trend_following":
                     args["rule"] = "trend_following"
@@ -554,6 +556,17 @@ def _run_agent(question: str, model: str, think: bool = False,
                     if mf:
                         args["focus_month"] = f"{int(mf.group(2))}-{_MONTHS[mf.group(1).lower()]:02d}"
                         stats["focus_month_set"] = 1
+                if name == "signal_event_study" and not args.get("regimes"):
+                    # an explicit dd.mm.yyyy - dd.mm.yyyy window in the question overrides the default window
+                    mw = re.search(r"(\d{2})\.(\d{2})\.(20\d\d)\s*[–-]\s*(\d{2})\.(\d{2})\.(20\d\d)", question.split("after that date.")[-1])
+                    if mw:
+                        sp2 = (f"{mw.group(3)}-{mw.group(2)}-{mw.group(1)}", f"{mw.group(6)}-{mw.group(5)}-{mw.group(4)}")
+                        if (args.get("start"), args.get("end")) != sp2:
+                            args["start"], args["end"] = sp2
+                            stats["window_set"] = 1
+                if name == "price_window_study" and args.get("event_quarter") and not re.search(r"bilanço|earnings|results", question, re.I):
+                    args.pop("event_quarter", None)   # the model added a disclosure study the question did not ask for
+                    stats["event_quarter_dropped"] = 1
                 if name == "price_window_study" and not re.search(r"\d{2}\.\d{2}\.20\d\d\s*[–-]", question.split("after that date.")[-1]):
                     sp = _month_span(question)
                     if sp and (args.get("start"), args.get("end")) != sp:
