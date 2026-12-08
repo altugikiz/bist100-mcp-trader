@@ -507,7 +507,7 @@ def signal_event_study(ticker: str, signal: str, start: str = "", end: str = "",
             + (f"; no rebound: {', '.join(x['date'] for x in bad[:8])}." if bad else "."),
             f"{h_last} işlem günü sonraki sonuç (kural: kapanış olay kapanışından yüksekse yukarı dönüş): {len(done)} olayın {len(good)} tanesinde yukarı dönüş oldu"
             + (f"; dönüş olmayanlar: {', '.join(x['date'] for x in bad[:8])}." if bad else ".")))
-    if sig != "bb_squeeze" and not regime_out:
+    if sig != "bb_squeeze":
         for x in shown[-20:]:
             extra_txt = ""
             if sig == "rsi_above":
@@ -538,8 +538,8 @@ def signal_event_study(ticker: str, signal: str, start: str = "", end: str = "",
         if r.get("trend"):
             t_ = r["trend"]
             lines.append(_L(lang,
-                f"Regime {r['regime']} trend check: close above SMA50 on {t_['share_close_above_sma50_pct']}% of days, SMA50 change {t_['sma50_change_pct']}%, price change {t_['price_change_pct']}%.",
-                f"Rejim {r['regime']} trend kontrolü: günlerin %{t_['share_close_above_sma50_pct']}'inde kapanış SMA50'nin üzerinde, SMA50 değişimi %{t_['sma50_change_pct']}, fiyat değişimi %{t_['price_change_pct']}."))
+                f"Regime {r['regime']} trend check: close above SMA50 on {t_['share_close_above_sma50_pct']}% of days (share of days with close > 50-day average), SMA50 change {t_['sma50_change_pct']}% (50-day average on the range's last day vs its first day), price change {t_['price_change_pct']}% (close-to-close over the range).",
+                f"Rejim {r['regime']} trend kontrolü: günlerin %{t_['share_close_above_sma50_pct']}'inde kapanış SMA50'nin üzerinde (kapanışın 50 günlük ortalamanın üstünde olduğu gün payı), SMA50 değişimi %{t_['sma50_change_pct']} (50 günlük ortalamanın aralığın son günü ile ilk günü arasındaki değişimi), fiyat değişimi %{t_['price_change_pct']} (aralık boyunca kapanıştan kapanışa)."))
     if len(regime_out) >= 2:
         a_, b_ = regime_out[0], regime_out[1]
         ka = f"{hs[0]}d"
@@ -635,7 +635,7 @@ def backtest_rule_study(ticker: str, in_sample_start: str = "2024-01-01", in_sam
                     break
                 gross = float(c.iloc[x] / o.iloc[e] - 1)
                 net = (1 + gross) * (1 - cost_pct_per_side / 100) ** 2 - 1
-                trades.append({"signal_date": _d(df.index[i]), "entry_date": _d(df.index[e]), "exit_date": _d(df.index[x]),
+                trades.append({"signal_date": _d(df.index[i]), "signal_rsi": round(float(df["RSI14"].iloc[i]), 1), "entry_date": _d(df.index[e]), "exit_date": _d(df.index[x]),
                                "gross_pct": _pct(gross), "net_pct": _pct(net)})
                 i = x + 1
             else:
@@ -664,9 +664,9 @@ def backtest_rule_study(ticker: str, in_sample_start: str = "2024-01-01", in_sam
     validated = all(flags.values())
     lines = [_L(lang,
         f"Rule: signal day close < lower Bollinger band AND RSI(14) < {rsi_below}; buy at the next day's open, sell at the close of the {hold_days}th trading day after the entry day; "
-        f"no new entry while a trade is open; cost {cost_pct_per_side}% per side (assumed, round trip {2 * cost_pct_per_side}%).",
+        f"no new entry while a trade is open; cost {cost_pct_per_side}% per side (assumed, round trip {2 * cost_pct_per_side}% = {round(20 * cost_pct_per_side / 0.1)} bps; the project's default round-trip cost assumption is 20 bps).",
         f"Kural: sinyal günü kapanış < alt Bollinger bandı VE RSI(14) < {rsi_below}; ertesi gün açılışta al, giriş gününden sonraki {hold_days}. işlem günü kapanışında sat; "
-        f"işlem açıkken yeni giriş yok; maliyet taraf başına %{cost_pct_per_side} (varsayım, gidiş-dönüş %{2 * cost_pct_per_side}).")]
+        f"işlem açıkken yeni giriş yok; maliyet taraf başına %{cost_pct_per_side} (varsayım, gidiş-dönüş %{2 * cost_pct_per_side} = {round(20 * cost_pct_per_side / 0.1)} baz puan; projedeki varsayılan gidiş-dönüş maliyeti 20 baz puandır).")]
     for nm_en, nm_tr, r in (("In-sample", "Örneklem içi", ins), ("Out-of-sample", "Örneklem dışı", oos)):
         if r is None:
             lines.append(_L(lang, f"{nm_en}: no data in the period.", f"{nm_tr}: dönemde veri yok."))
@@ -683,6 +683,23 @@ def backtest_rule_study(ticker: str, in_sample_start: str = "2024-01-01", in_sam
         "Doğrulama kontrolleri: " + ", ".join(f"{k}={v}" for k, v in flags.items()) + ". Karar: "
         + ("kural bu basit kontrolleri geçiyor, bu yine de yalnızca zayıf bir kanıttır." if validated else
            "DOĞRULANMADI: en az bir kontrol başarısız (az sayıda işlem ve anlamlılık testi olmaması her olumlu sonucu güvenilmez kılar).")))
+    for nm_en, nm_tr, r in (("In-sample", "Örneklem içi", ins), ("Out-of-sample", "Örneklem dışı", oos)):
+        if r and r["trades"]:
+            lines.append(_L(lang, f"{nm_en} trades (signal day, RSI on the signal day, entry, exit, net return after costs): "
+                            + "; ".join(f"{x['signal_date']}, RSI {x['signal_rsi']}, {x['entry_date']} -> {x['exit_date']}, {x['net_pct']}%" for x in r["trades"]) + ".",
+                            f"{nm_tr} işlemler (sinyal günü, sinyal günü RSI, giriş, çıkış, maliyet sonrası getiri): "
+                            + "; ".join(f"{x['signal_date']}, RSI {x['signal_rsi']}, {x['entry_date']} -> {x['exit_date']}, %{x['net_pct']}" for x in r["trades"]) + "."))
+    if ins and oos and ins["n_trades"] and oos["n_trades"]:
+        ex_i = round(ins["total_net_return_pct_after_costs"] - ins["buy_and_hold_return_pct"], 2)
+        ex_o = round(oos["total_net_return_pct_after_costs"] - oos["buy_and_hold_return_pct"], 2)
+        flip = (ex_i > 0) != (ex_o > 0)
+        lines.append(_L(lang,
+            f"Direction measured two ways: (1) absolute net return {ins['total_net_return_pct_after_costs']}% vs {oos['total_net_return_pct_after_costs']}%; "
+            f"(2) rule minus buy-and-hold {ex_i} vs {ex_o} percentage points. "
+            + ("The sign of (2) flips: the rule lagged buy-and-hold in the first period and beat it in the second, where buy-and-hold lost; this describes the numbers and is not a causal claim." if flip else "The sign of (2) is the same in both periods."),
+            f"Yön iki ölçüyle verildi: (1) mutlak net getiri %{ins['total_net_return_pct_after_costs']} ve %{oos['total_net_return_pct_after_costs']}; "
+            f"(2) kural eksi al-tut {ex_i} ve {ex_o} puan. "
+            + ("(2)'nin işareti değişiyor: kural ilk dönemde al-tutun gerisinde kaldı, al-tutun zarar ettiği ikinci dönemde onu geçti; bu sayıların betimlemesidir, nedensellik iddiası değildir." if flip else "(2)'nin işareti iki dönemde de aynı.")))
     if ins and oos:
         if not ins["n_trades"] or not oos["n_trades"]:
             lines.append(_L(lang,
