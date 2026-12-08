@@ -208,6 +208,18 @@ def check_and_repair(question, answer, trace):
             head = ("Araç raporu (analysis_report çıktısından aynen, İngilizce; modelin kendi taslağı yürütme izinde saklıdır):\n"
                     if tr else "Report (verbatim from analysis_report; the model's own draft is kept in the execution trace):\n")
             answer = head + "\n".join(rp)
+    # Key verdict lines of the price studies: when the model's write-up drops one of them, it is appended verbatim from the tool.
+    key_pre = ("Same direction in both periods?", "İki dönemde aynı yönde mi?", "Same signal in both regimes?", "Sinyal iki rejimde aynı mı?",
+               "Validation checks", "Doğrulama kontrolleri", "Dependence on a single move", "Tek harekete bağımlılık")
+    missing = []
+    for t in trace:
+        if t["tool"] in ("backtest_signal_rule", "signal_event_study") and "summary_lines" in t["output"] and '"error"' not in t["output"][:80]:
+            for ln in (_find_list(t["output"], "summary_lines") or []):
+                if isinstance(ln, str) and ln.startswith(key_pre) and ln[:48] not in answer and ln not in missing:
+                    missing.append(ln)
+    if missing:
+        viol.append("study_key_lines_appended")
+        answer = answer.rstrip() + ("\n\nAraç özeti (aynen): " if tr else "\n\nTool summary (verbatim): ") + " ".join(missing)
     up = answer.upper()
 
     if _ADVICE.search(answer):

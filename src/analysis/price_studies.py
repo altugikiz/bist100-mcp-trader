@@ -316,7 +316,7 @@ def _reaction(ticker: str, quarter: str, bench: str, lang: str = "en") -> dict:
 # 2. signal event study
 # ---------------------------------------------------------------------------
 
-SIGNALS = ("rsi_above", "oversold_lower_band", "lower_band_touch", "rsi_negative_divergence", "bb_squeeze")
+SIGNALS = ("rsi_above", "rsi_below", "oversold_lower_band", "lower_band_touch", "rsi_negative_divergence", "bb_squeeze")
 
 
 def _events_frame(df: pd.DataFrame, signal: str, thr: float, start, end, lang="en", pivot_window=5) -> tuple[list, dict]:
@@ -333,6 +333,14 @@ def _events_frame(df: pd.DataFrame, signal: str, thr: float, start, end, lang="e
                         "close": round(float(r["Close"]), 4)})
         extra["definition"] = _L(lang, f"First day of each run of days with RSI(14) > {thr}; outside_upper_band = close above the upper Bollinger band on that day.",
                                  f"RSI(14) > {thr} olan ardışık günlerin ilk günü; üst bandın dışı = o gün kapanışın üst Bollinger bandının üzerinde olması.")
+    elif signal == "rsi_below":
+        thr = thr or 30.0
+        m = (d["RSI14"] < thr) & inwin
+        for t in _streak_starts(m):
+            r = d.loc[t]
+            evs.append({"date": t, "rsi": round(float(r["RSI14"]), 1), "close": round(float(r["Close"]), 4)})
+        extra["definition"] = _L(lang, f"First day of each run of days with RSI(14) < {thr} (the day RSI falls below the level; no Bollinger condition).",
+                                 f"RSI(14) < {thr} olan ardışık günlerin ilk günü (RSI'ın eşiğin altına indiği gün; Bollinger koşulu yok).")
     elif signal in ("oversold_lower_band", "lower_band_touch"):
         thr = thr or 30.0
         touch = d["Low"] <= d["BB_Lower"]
@@ -477,7 +485,7 @@ def signal_event_study(ticker: str, signal: str, start: str = "", end: str = "",
                      "flagged_as_negative_divergence": bool(hit), "matching_events": hit[:2]}
     shown = full if len(full) <= 30 else full[-30:]
     overall = stats(full)
-    word = {"rsi_above": ("RSI above level", "RSI eşik üstü"), "oversold_lower_band": ("RSI<=30 + lower band touch", "RSI<=30 + alt bant dokunuşu"),
+    word = {"rsi_above": ("RSI above level", "RSI eşik üstü"), "rsi_below": ("RSI below level", "RSI eşik altı"), "oversold_lower_band": ("RSI<=30 + lower band touch", "RSI<=30 + alt bant dokunuşu"),
             "lower_band_touch": ("lower band touch", "alt bant dokunuşu"), "rsi_negative_divergence": ("negative RSI divergence", "negatif RSI uyumsuzluğu"),
             "bb_squeeze": ("Bollinger squeeze", "Bollinger daralması")}[sig]
     lines = [_L(lang, f"{ticker.upper()} {word[0]} events between {_d(s)} and {_d(e)}: {len(full)} events. ",
@@ -537,6 +545,20 @@ def signal_event_study(ticker: str, signal: str, start: str = "", end: str = "",
         ka = f"{hs[0]}d"
         ma, mb = a_[ka]["mean_pct"], b_[ka]["mean_pct"]
         sa, sb = a_[ka]["positive_rate_pct"], b_[ka]["positive_rate_pct"]
+        if None in (ma, mb, sa, sb):
+            empty_r = [x for x in (a_, b_) if not x["n_events"]]
+            empty = [x["regime"] for x in empty_r]
+            ext_en = ext_tr = ""
+            if sig in ("rsi_below", "rsi_above") and empty_r:
+                w_ = df.loc[(df.index >= empty_r[0]["_a"]) & (df.index <= empty_r[0]["_b"]), "RSI14"].dropna()
+                if len(w_):
+                    lo_ = sig == "rsi_below"
+                    v_, d_ = (w_.min(), w_.idxmin()) if lo_ else (w_.max(), w_.idxmax())
+                    ext_en = f" In that range the {'lowest' if lo_ else 'highest'} RSI(14) was {round(float(v_), 1)} on {_d(d_)}, so the level was never {'crossed below' if lo_ else 'exceeded'}."
+                    ext_tr = f" Bu aralıkta RSI(14) {'en düşük' if lo_ else 'en yüksek'} {round(float(v_), 1)} ({_d(d_)}) oldu; eşik hiç {'aşağı geçilmedi' if lo_ else 'aşılmadı'}."
+            lines.append(_L(lang,
+                f"Same signal in both regimes? Cannot be compared: no events in {', '.join(empty)} (event counts {a_['n_events']} vs {b_['n_events']})." + ext_en,
+                f"Sinyal iki rejimde aynı mı? Karşılaştırılamıyor: {', '.join(empty)} aralığında olay yok (olay sayıları {a_['n_events']} ve {b_['n_events']})." + ext_tr))
         if None not in (ma, mb, sa, sb):
             diff_ok = (ma > 0) != (mb > 0) or abs(sa - sb) >= 15 or abs(ma - mb) >= 2
             lines.append(_L(lang,
@@ -661,6 +683,18 @@ def backtest_rule_study(ticker: str, in_sample_start: str = "2024-01-01", in_sam
         "Doğrulama kontrolleri: " + ", ".join(f"{k}={v}" for k, v in flags.items()) + ". Karar: "
         + ("kural bu basit kontrolleri geçiyor, bu yine de yalnızca zayıf bir kanıttır." if validated else
            "DOĞRULANMADI: en az bir kontrol başarısız (az sayıda işlem ve anlamlılık testi olmaması her olumlu sonucu güvenilmez kılar).")))
+    if ins and oos:
+        if not ins["n_trades"] or not oos["n_trades"]:
+            lines.append(_L(lang,
+                f"Same direction in both periods? Cannot be compared: {'in-sample' if not ins['n_trades'] else 'out-of-sample'} period has no trades (in-sample {ins['n_trades']} trades, out-of-sample {oos['n_trades']} trades).",
+                f"İki dönemde aynı yönde mi? Karşılaştırılamıyor: {'örneklem içi' if not ins['n_trades'] else 'örneklem dışı'} dönemde işlem yok (örneklem içi {ins['n_trades']} işlem, örneklem dışı {oos['n_trades']} işlem)."))
+        else:
+            same = (ins["total_net_return_pct_after_costs"] > 0) == (oos["total_net_return_pct_after_costs"] > 0)
+            lines.append(_L(lang,
+                f"Same direction in both periods? {'YES' if same else 'NO'}: net return after costs {ins['total_net_return_pct_after_costs']}% vs {oos['total_net_return_pct_after_costs']}% "
+                f"(rule: same sign), win rate {ins['win_rate_pct']}% vs {oos['win_rate_pct']}%, trades {ins['n_trades']} vs {oos['n_trades']}; small samples.",
+                f"İki dönemde aynı yönde mi? {'EVET' if same else 'HAYIR'}: maliyet sonrası getiri %{ins['total_net_return_pct_after_costs']} ve %{oos['total_net_return_pct_after_costs']} "
+                f"(kural: işaret aynı), kazanma oranı %{ins['win_rate_pct']} ve %{oos['win_rate_pct']}, işlem sayısı {ins['n_trades']} ve {oos['n_trades']}; küçük örneklem."))
     return {"ticker": ticker.upper(), "as_of": _d(ANALYSIS_DATE), "rule": lines[0], "in_sample": ins, "out_of_sample": oos,
             "validation_checks": flags, "verdict": "validated_weakly" if validated else "not_validated", "summary_lines": lines,
             "warnings": [_L(lang, "Cost level is an assumption (not from the question). Few trades give very uncertain statistics.",

@@ -264,6 +264,7 @@ _MONTHS = {"ocak": 1, "şubat": 2, "mart": 3, "nisan": 4, "mayıs": 5, "haziran"
            "september": 9, "october": 10, "november": 11, "december": 12}
 _STUDY_ROUTES = [
     (r"25\. bölüm|Taahhüt Edilen Kanıt|Gözlenen Bağlam|section 25|committed evidence set", "analysis_report", None),
+    (r"ertesi gün (açılışta )?al\b.{0,80}tut|kural[ıi][^.?]{0,60}(aynı yönde|yönde sonuç)", "backtest_signal_rule", None),
     (r"trend takip|trend-following|trend following|walk-forward|kural[ıi]\s+test|al-tut|backtest (this|the) rule|out-of-sample.{0,80}buy-and-hold|örneklem içi", "backtest_signal_rule", None),
     (r"uyumsuzluk|divergence", "signal_event_study", "rsi_negative_divergence"),
     (r"daralma|sıkışma|squeeze|bant genişli|bandwidth", "signal_event_study", "bb_squeeze"),
@@ -272,6 +273,7 @@ _STUDY_ROUTES = [
     (r"sert yükseli[şs]|ralli|rally|dibinden|toplam getiri|total return|maksimum düşüş|değer kaybı|maximum drawdown", "price_window_study", None),
     (r"RSI\(14\)[^.?]{0,80}\b80\b[^.?]{0,40}(tarih|çıktı|günlerde|üstüne)|(dates|which days).{0,60}RSI.{0,60}\b80\b|RSI\(14\)[^.?]{0,40}(above|over) 80", "signal_event_study", "rsi_above"),
     (r"RSI\(14\)[^.?]{0,40}\b30\b[^.?]{0,120}Bollinger", "signal_event_study", "oversold_lower_band"),
+    (r"RSI\(14\)[^.?]{0,40}\b30\b[^.?]{0,30}(altına|altında|below)", "signal_event_study", "rsi_below"),
 ]
 
 
@@ -314,6 +316,16 @@ def _regimes_from_question(question: str) -> str:
             end = f"{m.group(7)}-{m.group(6)}-{m.group(5)}"
         out.append(f"{int(m.group(2))}-{a:02d}-01:{end}")
     return ",".join(out) if len(out) >= 2 else ""
+
+
+def _split_regimes(question: str) -> str:
+    """'Mart 2025 öncesinde ve sonrasında' -> 'start:day-before,month-start:analysis date' (ISO), else ''."""
+    m = re.search(rf"({'|'.join(_MONTHS)})\s+(20\d\d)\s+(?:öncesi|sonrası)", question, re.I)
+    if not m:
+        return ""
+    y, mo = int(m.group(2)), _MONTHS[m.group(1).lower()]
+    cut = _dt.date(y, mo, 1)
+    return f"2024-01-01:{(cut - _dt.timedelta(days=1)).isoformat()},{cut.isoformat()}:2026-09-10"
 
 
 def _run_agent(question: str, model: str, think: bool = False,
@@ -546,6 +558,20 @@ def _run_agent(question: str, model: str, think: bool = False,
                 if study[1] and args.get("signal") != study[1]:
                     args["signal"] = study[1]
                     stats["study_signal_set"] = 1
+                if name == "signal_event_study" and _split_regimes(question) and args.get("regimes") != _split_regimes(question):
+                    args["regimes"] = _split_regimes(question)   # "before and after <month year>" -> two ranges
+                    stats["regimes_set"] = 1
+                if name == "signal_event_study" and re.search(r"(\d+)\s*(?:işlem )?günlük", question) and args.get("signal") == "rsi_below":
+                    args["horizons"] = re.search(r"(\d+)\s*(?:işlem )?günlük", question).group(1)
+                if name == "backtest_signal_rule":
+                    mr = re.search(r"RSI\(14\)\s*[<≤]\s*(\d+)", question)
+                    mh = re.search(r"(\d+)\s*işlem günü\s*(?:tut|sonra sat)", question)
+                    if mr and args.get("rsi_below") != float(mr.group(1)):
+                        args["rsi_below"] = float(mr.group(1))
+                        stats["rule_param_set"] = 1
+                    if mh and args.get("hold_days") != int(mh.group(1)):
+                        args["hold_days"] = int(mh.group(1))
+                        stats["rule_param_set"] = 1
                 if name == "signal_event_study" and re.search(r"rejim|regime|iki dönem|two periods", question, re.I):
                     rg = _regimes_from_question(question)
                     if rg and args.get("regimes") != rg:

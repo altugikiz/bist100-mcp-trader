@@ -1771,11 +1771,11 @@ def price_window_study(tickers: str, start: str = "", end: str = "", benchmarks:
 def signal_event_study(ticker: str, signal: str, start: str = "", end: str = "", rsi_threshold: float = 0.0,
                        horizons: str = "5,10,20", regimes: str = "", focus_month: str = "", lang: str = "en") -> dict:
     """
-    Dated event list with forward returns (mean, median, success rate) for one signal: 'rsi_above' (RSI above a level, default 80), 'oversold_lower_band' (RSI<=30 and lower Bollinger band touch), 'lower_band_touch', 'rsi_negative_divergence', 'bb_squeeze' (band-width squeeze and breakout).
+    Dated event list with forward returns (mean, median, success rate) for one signal: 'rsi_above' (RSI above a level, default 80), 'rsi_below' (RSI falls below a level, default 30, no Bollinger condition), 'oversold_lower_band' (RSI<=30 and lower Bollinger band touch), 'lower_band_touch', 'rsi_negative_divergence', 'bb_squeeze' (band-width squeeze and breakout).
 
     Args:
         ticker:        Short BIST ticker.
-        signal:        One of rsi_above, oversold_lower_band, lower_band_touch, rsi_negative_divergence, bb_squeeze.
+        signal:        One of rsi_above, rsi_below, oversold_lower_band, lower_band_touch, rsi_negative_divergence, bb_squeeze.
         start / end:   'YYYY-MM-DD' window (defaults 2024-01-01 and 2026-09-10).
         rsi_threshold: Optional RSI level (0 = signal default).
         horizons:      Forward horizons in trading days, e.g. '5,10' (default '5,10,20').

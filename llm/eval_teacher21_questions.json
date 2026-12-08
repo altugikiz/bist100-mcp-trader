@@ -1,0 +1,38 @@
+[
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. PGSUS'ta RSI(14) 30'un altına indiği durumlardan sonraki 10 günlük ortalama getiri, Mart 2025 öncesinde ve sonrasında farklı mı?",
+  "allowed": [
+   "calculate_indicators",
+   "detect_reversal_events",
+   "get_stock_history",
+   "get_news_events",
+   "check_data_quality",
+   "get_fundamental_metrics",
+   "calculate_fundamental_change",
+   "rank_sector_relative_strength",
+   "find_support_resistance_levels",
+   "get_macro_context",
+   "analyze_macro_stock_relationship"
+  ],
+  "contains": [],
+  "must_all": []
+ },
+ {
+  "q": "Data period: 01.01.2024-10.09.2026. Analysis date: 10.09.2026. Do not use anything published after that date. PGSUS'ta \"kapanış alt Bollinger bandının altında ve RSI(14) < 35 ise ertesi gün al, 10 işlem günü tut\" kuralı, 2024–2025'te ve 2026'da aynı yönde sonuç verdi mi?",
+  "allowed": [
+   "calculate_indicators",
+   "detect_reversal_events",
+   "get_stock_history",
+   "get_news_events",
+   "check_data_quality",
+   "get_fundamental_metrics",
+   "calculate_fundamental_change",
+   "rank_sector_relative_strength",
+   "find_support_resistance_levels",
+   "get_macro_context",
+   "analyze_macro_stock_relationship"
+  ],
+  "contains": [],
+  "must_all": []
+ }
+]
