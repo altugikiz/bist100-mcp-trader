@@ -1,0 +1,37 @@
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.
+[12/02/26 12:44:28] INFO     HTTP Request: GET https://huggingface.co/api/agent-harnesses "HTTP/1.1 200 OK"                                                                                     _client.py:1085
+[12/02/26 12:44:29] INFO     HTTP Request: GET https://huggingface.co/api/models/mlx-community/Qwen3-4B-4bit "HTTP/1.1 200 OK"                                                                  _client.py:1085
+                    INFO     HTTP Request: GET https://huggingface.co/api/models/mlx-community/Qwen3-4B-4bit/tree/main/additional_chat_templates?recursive=false&expand=false "HTTP/1.1 404 Not _client.py:1085
+                             Found"                                                                                                                                                                            
+                    INFO     HTTP Request: GET https://huggingface.co/api/models/mlx-community/Qwen3-4B-4bit/tree/main?recursive=true&expand=false "HTTP/1.1 200 OK"                            _client.py:1085
+                    INFO     HTTP Request: GET https://huggingface.co/api/models/mlx-community/Qwen3-4B-4bit "HTTP/1.1 200 OK"                                                                  _client.py:1085
+[12/02/26 12:44:30] INFO     HTTP Request: GET https://huggingface.co/api/models/mlx-community/Qwen3-8B-4bit/revision/main "HTTP/1.1 200 OK"                                                    _client.py:1085
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 1981.04it/s]
+ 1/12 calls=3 invalid=0 unsupported=0/6 route=WRONG 235s
+ 2/12 calls=1 invalid=0 unsupported=0/17 route=WRONG 71s
+ 3/12 calls=1 invalid=0 unsupported=0/18 route=WRONG 71s
+ 4/12 calls=2 invalid=0 unsupported=0/3 route=WRONG 136s
+ 5/12 calls=1 invalid=0 unsupported=0/18 route=WRONG 77s
+ 6/12 calls=3 invalid=0 unsupported=2/13 route=WRONG 191s
+ 7/12 calls=1 invalid=0 unsupported=0/20 route=WRONG 76s
+ 8/12 calls=1 invalid=0 unsupported=0/21 route=WRONG 71s
+ 9/12 calls=1 invalid=0 unsupported=0/7 route=WRONG 65s
+10/12 calls=5 invalid=0 unsupported=0/1 route=WRONG 430s
+11/12 calls=1 invalid=0 unsupported=0/16 route=WRONG 72s
+12/12 calls=2 invalid=0 unsupported=0/101 route=WRONG 166s
+{
+  "model": "mlx:bist8b-v2",
+  "n_questions": 12,
+  "tool_use_rate": 1.0,
+  "invalid_tool_call_rate": 0.0,
+  "numeric_hallucination_rate": 0.008,
+  "unsupported_conclusion_rate": 0.0,
+  "rule_violation_rate_raw": 1.0,
+  "rule_violation_rate_guarded": 0.0,
+  "tool_selection_accuracy": 0.0,
+  "required_phrase_rate": 1.0,
+  "lookahead_rate": 0.0,
+  "avg_tool_calls": 1.83,
+  "avg_latency_s": 138.4
+}
+saved /Users/altugikiz/Documents/GitHub/bist100-mcp-trader/data/events/llm_eval_mlx_bist8b-v2.csv

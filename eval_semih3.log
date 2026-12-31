@@ -1,0 +1,8 @@
+  "rule_violation_rate_guarded": 0.0,
+  "tool_selection_accuracy": 0.0,
+  "required_phrase_rate": 1.0,
+  "lookahead_rate": 0.0,
+  "avg_tool_calls": 1.0,
+  "avg_latency_s": 106.0
+}
+saved /Users/altugikiz/Documents/GitHub/bist100-mcp-trader/data/events/llm_eval_mlx_bist8b-v2.csv

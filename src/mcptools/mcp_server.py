@@ -1749,6 +1749,31 @@ def analyze_macro_stock_relationship(
 from analysis import price_studies as _ps
 
 
+def _csv_first(s: str) -> str:
+    return (str(s).replace(';', ',').split(',')[0] or '').strip().upper()
+
+
+def _evidence(res: dict, ticker: str, lang: str, tool: str) -> dict:
+    """Number every summary line E1, E2 ... (evidence ids) and append the data-quality gate result of the ticker."""
+    if not isinstance(res, dict) or "summary_lines" not in res:
+        return res
+    tr_ = str(lang).lower().startswith("tr")
+    lines = list(res["summary_lines"])
+    try:
+        dq = check_data_quality(ticker)
+        gate = f"{dq.get('status')}; " + ("uyarılar: " if tr_ else "warnings: ") + ("; ".join(dq.get("warnings", [])[:3]) or ("yok" if tr_ else "none")) \
+               + ("; engeller: " if tr_ else "; blocks: ") + ("; ".join(dq.get("blocks", [])[:3]) or ("yok" if tr_ else "none"))
+        lines.append(("Risk ve veri kalitesi kapısı (check_data_quality, " if tr_ else "Risk and data-quality gate (check_data_quality, ") + f"{ticker}): {gate}.")
+        res["gate"] = {"tool": "check_data_quality", "ticker": ticker, "status": dq.get("status")}
+    except Exception as exc:   # the gate must never hide the study result
+        res["gate"] = {"tool": "check_data_quality", "ticker": ticker, "error": str(exc)[:120]}
+    res["evidence"] = [{"id": f"E{i}", "statement": l, "source_tool": tool} for i, l in enumerate(lines, 1)]
+    res["summary_lines"] = [f"[E{i}] {l}" for i, l in enumerate(lines, 1)]
+    return res
+
+
+
+
 @mcp.tool()
 def price_window_study(tickers: str, start: str = "", end: str = "", benchmarks: str = "", event_quarter: str = "", lang: str = "en") -> dict:
     """
@@ -1762,7 +1787,7 @@ def price_window_study(tickers: str, start: str = "", end: str = "", benchmarks:
         lang:          'tr' for Turkish summary lines (use when the question is Turkish), else 'en'.
     """
     try:
-        return _sanitise(_ps.price_window_study(tickers, start, end, benchmarks, event_quarter, lang))
+        return _sanitise(_evidence(_ps.price_window_study(tickers, start, end, benchmarks, event_quarter, lang), _csv_first(tickers), lang, 'price_window_study'))
     except (ValueError, KeyError) as exc:
         return {"error": str(exc)}
 
@@ -1783,7 +1808,7 @@ def signal_event_study(ticker: str, signal: str, start: str = "", end: str = "",
         focus_month:   Optional 'YYYY-MM' (divergence only): was that month's top a divergence?
     """
     try:
-        return _sanitise(_ps.signal_event_study(ticker, signal, start, end, rsi_threshold, horizons, regimes, focus_month, lang))
+        return _sanitise(_evidence(_ps.signal_event_study(ticker, signal, start, end, rsi_threshold, horizons, regimes, focus_month, lang), ticker.upper(), lang, 'signal_event_study'))
     except (ValueError, KeyError) as exc:
         return {"error": str(exc)}
 
@@ -1808,10 +1833,10 @@ def backtest_signal_rule(ticker: str, in_sample_start: str = "2024-01-01", in_sa
     """
     try:
         if rule.strip().lower().startswith("trend"):
-            return _sanitise(_ps.backtest_trend_study(ticker, in_sample_start, in_sample_end, out_sample_start, out_sample_end,
-                                                      rsi_enter, cost_pct_per_side, lang))
-        return _sanitise(_ps.backtest_rule_study(ticker, in_sample_start, in_sample_end, out_sample_start, out_sample_end,
-                                                 rsi_below, hold_days, cost_pct_per_side, lang))
+            return _sanitise(_evidence(_ps.backtest_trend_study(ticker, in_sample_start, in_sample_end, out_sample_start, out_sample_end,
+                                                      rsi_enter, cost_pct_per_side, lang), ticker.upper(), lang, 'backtest_signal_rule'))
+        return _sanitise(_evidence(_ps.backtest_rule_study(ticker, in_sample_start, in_sample_end, out_sample_start, out_sample_end,
+                                                 rsi_below, hold_days, cost_pct_per_side, lang), ticker.upper(), lang, 'backtest_signal_rule'))
     except (ValueError, KeyError) as exc:
         return {"error": str(exc)}
 

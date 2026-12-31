@@ -576,6 +576,28 @@ def signal_event_study(ticker: str, signal: str, start: str = "", end: str = "",
                 + "; SMA50 change " + f"{a_['trend']['sma50_change_pct']}% vs {b_['trend']['sma50_change_pct']}%. A simple observable rule: 'close above a rising SMA50 = uptrend regime, below a falling SMA50 = downtrend regime'.",
                 f"Rejim göstergesi: kapanışın SMA50 üzerinde olduğu gün payı %{sa_} ve %{sb_}; bu gösterge iki dönemi " + ("ayırıyor (fark 10 puan veya daha fazla)" if sep else "net olarak AYIRMIYOR (fark 10 puanın altında)")
                 + f"; SMA50 değişimi %{a_['trend']['sma50_change_pct']} ve %{b_['trend']['sma50_change_pct']}. Basit, gözlenebilir kural: 'yükselen SMA50 üzerinde kapanış = yükseliş rejimi, düşen SMA50 altında kapanış = düşüş rejimi'."))
+    if sig == "rsi_below" and len(regime_out) >= 2 and any(not x["n_events"] for x in regime_out):
+        alt_thr = float(rsi_threshold or 30.0) + 5.0       # fixed rule: when one range is empty, the same study is repeated 5 RSI points higher
+        alt_ev, _ = _events_frame(df, sig, alt_thr, s, e, lang)
+        alt_rows = []
+        for ev in alt_ev:
+            pos = int(c.index.get_loc(ev["date"]))
+            raw_ = _fwd(c, pos, hs[0])
+            alt_rows.append({"date": _d(ev["date"]), "rsi": ev["rsi"], "fwd": _pct(raw_), "raw": raw_})
+        parts = []
+        for r in regime_out:
+            a_, b_ = r["_a"], r["_b"]
+            sel = [x for x in alt_rows if a_ <= pd.Timestamp(x["date"]) <= b_]
+            vals = [x["raw"] for x in sel if x["raw"] is not None]
+            mean_ = None if not vals else _pct(float(np.mean(vals)))
+            parts.append((r["regime"], len(sel), mean_, sel))
+        lines.append(_L(lang,
+            f"Alternative threshold (one range had no events, so the same study is repeated with RSI(14) < {alt_thr}): "
+            + "; ".join(f"{a}: {n} events, mean {hs[0]}-day return {mm}%" for a, n, mm, _ in parts)
+            + ". Events of the empty range: " + (", ".join(f"{x['date']} (RSI {x['rsi']}, {x['fwd']}%)" for x in parts[0][3] + parts[1][3] if x in parts[0][3]) or "none") + ". Different threshold, so it is an alternative, not the asked question.",
+            f"Alternatif eşik (bir aralıkta olay olmadığı için aynı çalışma RSI(14) < {alt_thr} ile tekrarlandı): "
+            + "; ".join(f"{a}: {n} olay, {hs[0]} günlük ortalama getiri %{mm}" for a, n, mm, _ in parts)
+            + ". Boş aralığın olayları: " + (", ".join(f"{x['date']} (RSI {x['rsi']}, %{x['fwd']})" for x in parts[0][3]) or "yok") + ". Eşik farklı olduğu için bu bir alternatiftir, sorulan soru değildir."))
     if focus:
         lines.append(_L(lang,
             f"Focus {focus['month']}: highest close {focus['highest_close']} on {focus['highest_close_date']} (RSI {focus['rsi_on_that_day']}); "

@@ -1,0 +1,25 @@
+                    INFO     HTTP Request: GET https://huggingface.co/api/models/mlx-community/Qwen3-8B-4bit/revision/main "HTTP/1.1 200 OK"                                                    _client.py:1085
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 1878.51it/s]
+ 1/7 calls=1 invalid=0 unsupported=0/13 route=WRONG 48s
+ 2/7 calls=1 invalid=0 unsupported=0/18 route=WRONG 48s
+ 3/7 calls=1 invalid=0 unsupported=0/40 route=WRONG 67s
+ 4/7 calls=2 invalid=1 unsupported=0/22 route=WRONG 103s
+ 5/7 calls=1 invalid=0 unsupported=0/24 route=WRONG 57s
+ 6/7 calls=1 invalid=0 unsupported=0/12 route=WRONG 52s
+ 7/7 calls=1 invalid=0 unsupported=1/34 route=WRONG 87s
+{
+  "model": "mlx:bist8b-v2",
+  "n_questions": 7,
+  "tool_use_rate": 1.0,
+  "invalid_tool_call_rate": 0.125,
+  "numeric_hallucination_rate": 0.006,
+  "unsupported_conclusion_rate": 0.0,
+  "rule_violation_rate_raw": 0.429,
+  "rule_violation_rate_guarded": 0.0,
+  "tool_selection_accuracy": 0.0,
+  "required_phrase_rate": 1.0,
+  "lookahead_rate": 0.0,
+  "avg_tool_calls": 1.14,
+  "avg_latency_s": 66.0
+}
+saved /Users/altugikiz/Documents/GitHub/bist100-mcp-trader/data/events/llm_eval_mlx_bist8b-v2.csv

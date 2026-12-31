@@ -208,13 +208,25 @@ def check_and_repair(question, answer, trace):
             head = ("Araç raporu (analysis_report çıktısından aynen, İngilizce; modelin kendi taslağı yürütme izinde saklıdır):\n"
                     if tr else "Report (verbatim from analysis_report; the model's own draft is kept in the execution trace):\n")
             answer = head + "\n".join(rp)
+    # Price studies: when the model's write-up covers less than half of the tool's summary lines (a small model drops tables, definitions
+    # or garbles numbers), the tool's lines replace it verbatim; the model's own draft stays in the execution trace (raw_answer).
+    for t in trace:
+        if t["tool"] in ("backtest_signal_rule", "signal_event_study") and "summary_lines" in t["output"] and '"error"' not in t["output"][:80]:
+            sl = [re.sub(r"^\[E\d+\]\s*", "", x) for x in (_find_list(t["output"], "summary_lines") or []) if isinstance(x, str)]
+            if sl and sum(1 for x in sl if x[:40] in answer) < 0.5 * len(sl):
+                viol.append("study_lines_substituted")
+                head = ("Araç çıktısı (harness aynen aktardı; modelin kendi taslağı yürütme izinde saklıdır, raw_answer):\n" if tr else
+                        "Tool output (passed on verbatim by the harness; the model's own draft is kept in the execution trace, raw_answer):\n")
+                answer = head + "\n".join(_find_list(t["output"], "summary_lines"))
+            break
     # Key verdict lines of the price studies: when the model's write-up drops one of them, it is appended verbatim from the tool.
-    key_pre = ("Same direction in both periods?", "İki dönemde aynı yönde mi?", "Same signal in both regimes?", "Sinyal iki rejimde aynı mı?",
+    key_pre = ("Alternative threshold", "Alternatif eşik", "Same direction in both periods?", "İki dönemde aynı yönde mi?", "Same signal in both regimes?", "Sinyal iki rejimde aynı mı?",
                "Validation checks", "Doğrulama kontrolleri", "Dependence on a single move", "Tek harekete bağımlılık")
     missing = []
     for t in trace:
         if t["tool"] in ("backtest_signal_rule", "signal_event_study") and "summary_lines" in t["output"] and '"error"' not in t["output"][:80]:
             for ln in (_find_list(t["output"], "summary_lines") or []):
+                ln = re.sub(r"^\[E\d+\]\s*", "", ln) if isinstance(ln, str) else ln
                 if isinstance(ln, str) and ln.startswith(key_pre) and ln[:48] not in answer and ln not in missing:
                     missing.append(ln)
     if missing:

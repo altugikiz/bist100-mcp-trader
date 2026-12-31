@@ -1,0 +1,25 @@
+ 4/12 calls=1 invalid=0 unsupported=0/13 route=WRONG 43s
+ 5/12 calls=1 invalid=0 unsupported=0/23 route=WRONG 51s
+ 6/12 calls=1 invalid=0 unsupported=0/18 route=WRONG 51s
+ 7/12 calls=1 invalid=0 unsupported=0/8 route=WRONG 50s
+ 8/12 calls=1 invalid=0 unsupported=0/40 route=WRONG 73s
+ 9/12 calls=2 invalid=1 unsupported=0/22 route=WRONG 112s
+10/12 calls=1 invalid=0 unsupported=0/28 route=WRONG 64s
+11/12 calls=1 invalid=0 unsupported=0/12 route=WRONG 53s
+12/12 calls=1 invalid=0 unsupported=0/13 route=WRONG 52s
+{
+  "model": "mlx:bist8b-v2",
+  "n_questions": 12,
+  "tool_use_rate": 1.0,
+  "invalid_tool_call_rate": 0.077,
+  "numeric_hallucination_rate": 0.0,
+  "unsupported_conclusion_rate": 0.0,
+  "rule_violation_rate_raw": 0.5,
+  "rule_violation_rate_guarded": 0.0,
+  "tool_selection_accuracy": 0.0,
+  "required_phrase_rate": 1.0,
+  "lookahead_rate": 0.0,
+  "avg_tool_calls": 1.08,
+  "avg_latency_s": 56.9
+}
+saved /Users/altugikiz/Documents/GitHub/bist100-mcp-trader/data/events/llm_eval_mlx_bist8b-v2.csv

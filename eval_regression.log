@@ -1,0 +1,22 @@
+20/25 calls=2 invalid=0 unsupported=0/97 route=ok 172s
+21/25 calls=2 invalid=0 unsupported=0/94 route=ok 180s
+22/25 calls=2 invalid=0 unsupported=0/96 route=ok 1294s
+23/25 calls=2 invalid=0 unsupported=0/6 route=ok 91s
+24/25 calls=2 invalid=0 unsupported=0/8 route=ok 98s
+25/25 calls=0 invalid=0 unsupported=0/0 route=ok 41s
+{
+  "model": "mlx:bist8b-v2",
+  "n_questions": 25,
+  "tool_use_rate": 0.96,
+  "invalid_tool_call_rate": 0.0,
+  "numeric_hallucination_rate": 0.001,
+  "unsupported_conclusion_rate": 0.0,
+  "rule_violation_rate_raw": 1.0,
+  "rule_violation_rate_guarded": 0.0,
+  "tool_selection_accuracy": 0.92,
+  "required_phrase_rate": 1.0,
+  "lookahead_rate": 0.0,
+  "avg_tool_calls": 1.52,
+  "avg_latency_s": 210.9
+}
+saved /Users/altugikiz/Documents/GitHub/bist100-mcp-trader/data/events/llm_eval_teacher_mlx_bist8b-v2.csv

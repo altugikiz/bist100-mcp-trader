@@ -1,0 +1,16 @@
+{
+  "model": "mlx:bist8b-v2",
+  "n_questions": 2,
+  "tool_use_rate": 1.0,
+  "invalid_tool_call_rate": 0.0,
+  "numeric_hallucination_rate": 0.0,
+  "unsupported_conclusion_rate": 0.0,
+  "rule_violation_rate_raw": 1.0,
+  "rule_violation_rate_guarded": 0.0,
+  "tool_selection_accuracy": 0.0,
+  "required_phrase_rate": 1.0,
+  "lookahead_rate": 0.0,
+  "avg_tool_calls": 1.0,
+  "avg_latency_s": 95.9
+}
+saved /Users/altugikiz/Documents/GitHub/bist100-mcp-trader/data/events/llm_eval_mlx_bist8b-v2.csv

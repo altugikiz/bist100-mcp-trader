@@ -18,8 +18,9 @@ if __name__ == "__main__":
     ap.add_argument("--model", default="mlx:bist8b-v2")
     ap.add_argument("--out", default="data/events/execution_traces.json")
     ap.add_argument("--n", type=int, default=5)
+    ap.add_argument("--file", default="", help="question file (default: eval_teacher.json)")
     a = ap.parse_args()
-    qs = [x["q"] for x in json.load(open(os.path.join(os.path.dirname(__file__), "eval_teacher.json")))[: a.n]]
+    qs = [x["q"] for x in json.load(open(a.file or os.path.join(os.path.dirname(__file__), "eval_teacher.json")))[: a.n]]
     server = agent.load_server()
     out = {"schema": "bist100-execution-traces/1", "scenarios": []}
     for i, q in enumerate(qs, 1):

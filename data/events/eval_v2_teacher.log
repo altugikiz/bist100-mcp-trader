@@ -1,0 +1,42 @@
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.
+ 1/25 calls=2 invalid=0 unsupported=0/29 route=ok 108s
+ 2/25 calls=2 invalid=0 unsupported=0/15 route=ok 138s
+ 3/25 calls=2 invalid=0 unsupported=0/19 route=ok 166s
+ 4/25 calls=2 invalid=0 unsupported=0/87 route=ok 264s
+ 5/25 calls=2 invalid=0 unsupported=0/2 route=ok 130s
+ 6/25 calls=2 invalid=0 unsupported=0/29 route=ok 130s
+ 7/25 calls=2 invalid=0 unsupported=0/14 route=ok 132s
+ 8/25 calls=2 invalid=0 unsupported=0/19 route=ok 115s
+ 9/25 calls=2 invalid=0 unsupported=0/99 route=ok 167s
+10/25 calls=2 invalid=0 unsupported=0/0 route=ok 127s
+11/25 calls=2 invalid=0 unsupported=0/28 route=ok 137s
+12/25 calls=2 invalid=0 unsupported=0/25 route=ok 128s
+13/25 calls=2 invalid=0 unsupported=0/19 route=ok 174s
+14/25 calls=2 invalid=0 unsupported=0/20 route=ok 141s
+15/25 calls=1 invalid=0 unsupported=1/14 route=ok 106s
+16/25 calls=2 invalid=0 unsupported=0/16 route=ok 136s
+17/25 calls=2 invalid=0 unsupported=0/19 route=WRONG 124s
+18/25 calls=1 invalid=0 unsupported=0/3 route=ok 57s
+19/25 calls=3 invalid=0 unsupported=0/26 route=WRONG 196s
+20/25 calls=2 invalid=0 unsupported=0/96 route=ok 172s
+21/25 calls=2 invalid=0 unsupported=0/96 route=ok 174s
+22/25 calls=2 invalid=0 unsupported=0/72 route=ok 176s
+23/25 calls=4 invalid=0 unsupported=0/96 route=WRONG 270s
+24/25 calls=2 invalid=0 unsupported=1/1 route=ok 129s
+25/25 calls=4 invalid=0 unsupported=0/0 route=WRONG 281s
+{
+  "model": "mlx:bist8b-v2",
+  "n_questions": 25,
+  "tool_use_rate": 1.0,
+  "invalid_tool_call_rate": 0.0,
+  "numeric_hallucination_rate": 0.002,
+  "unsupported_conclusion_rate": 0.04,
+  "rule_violation_rate_raw": 0.96,
+  "rule_violation_rate_guarded": 0.04,
+  "tool_selection_accuracy": 0.84,
+  "required_phrase_rate": 1.0,
+  "lookahead_rate": 0.0,
+  "avg_tool_calls": 2.12,
+  "avg_latency_s": 155.2
+}
+saved /Users/altugikiz/Documents/GitHub/bist100-mcp-trader/data/events/llm_eval_teacher_mlx_bist8b-v2.csv
